@@ -1,3 +1,4 @@
+from contextlib import ExitStack
 from functools import cache
 
 import numpy as np
@@ -54,9 +55,10 @@ from alphauniverse.config import (
     REDSHIFT_COLUMNS,
     STORES,
     TOKEN_SURVEYS,
+    artifact,
     device,
+    replacing,
     store_schema,
-    store_writer,
 )
 from alphauniverse.dataset.dataset import dataset, redshift
 
@@ -254,39 +256,48 @@ def by_survey(
 def generate_embeddings() -> None:
     data = dataset()
     schemas = {role: store_schema(role) for role in STORES}
-    writers = {role: store_writer(role) for role in STORES}
-    batches: dict[str, list[pa.RecordBatch]] = {role: [] for role in STORES}
-
-    for galaxy in tqdm(range(len(data)), desc="encode"):
-        row = data[galaxy]
-        groups = tokenize(row)
-        context, modality_mask = encode(groups)
-        cells = {
-            "encoded": {
-                survey: list(vectors.astype(np.float16))
-                for survey, vectors in by_survey(context, groups, modality_mask).items()
-            },
-            "tokens": {
-                survey: np.concatenate(
-                    [
-                        slot.reshape(-1).cpu().numpy().astype(dtype=np.uint32)
-                        for slot in group.values()
-                    ]
-                )
-                for survey, group in groups.items()
-            },
-        }
-        for role in STORES:
-            batches[role].append(
-                pa.RecordBatch.from_pylist(
-                    [{"object_id": row[OBJECT_ID], **cells[role]}], schema=schemas[role]
+    with ExitStack() as stack:
+        writers = {
+            role: stack.enter_context(
+                pa.ipc.new_file(
+                    stack.enter_context(replacing(artifact(role))), schemas[role]
                 )
             )
-            if len(batches[role]) == BATCH:
-                writers[role].write_batch(pa.concat_batches(batches[role]))
-                batches[role].clear()
+            for role in STORES
+        }
+        batches: dict[str, list[pa.RecordBatch]] = {role: [] for role in STORES}
+        for galaxy in tqdm(range(len(data)), desc="encode"):
+            row = data[galaxy]
+            groups = tokenize(row)
+            context, modality_mask = encode(groups)
+            cells = {
+                "encoded": {
+                    survey: list(vectors.astype(np.float16))
+                    for survey, vectors in by_survey(
+                        context, groups, modality_mask
+                    ).items()
+                },
+                "tokens": {
+                    survey: np.concatenate(
+                        [
+                            slot.reshape(-1).cpu().numpy().astype(dtype=np.uint32)
+                            for slot in group.values()
+                        ]
+                    )
+                    for survey, group in groups.items()
+                },
+            }
+            for role in STORES:
+                batches[role].append(
+                    pa.RecordBatch.from_pylist(
+                        [{"object_id": row[OBJECT_ID], **cells[role]}],
+                        schema=schemas[role],
+                    )
+                )
+                if len(batches[role]) == BATCH:
+                    writers[role].write_batch(pa.concat_batches(batches[role]))
+                    batches[role].clear()
 
-    for role in STORES:
-        if batches[role]:
-            writers[role].write_batch(pa.concat_batches(batches[role]))
-        writers[role].close()
+        for role in STORES:
+            if batches[role]:
+                writers[role].write_batch(pa.concat_batches(batches[role]))

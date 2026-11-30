@@ -21,6 +21,7 @@ from alphauniverse.config import (
     TOP_CODES,
     artifact,
     device,
+    replacing,
 )
 from alphauniverse.encoding.build import encode
 from alphauniverse.encoding.store import source
@@ -100,14 +101,15 @@ def prediction_batch(records: list[dict[str, np.ndarray]]) -> pa.RecordBatch:
 
 
 def save_prediction_basis(fitted: dict[str, tuple[np.ndarray, np.ndarray]]) -> None:
-    save_file(
-        {
-            f"{survey}_{name}": np.ascontiguousarray(value)
-            for survey, pair in fitted.items()
-            for name, value in zip(("mean", "directions"), pair, strict=True)
-        },
-        artifact("probability_basis"),
-    )
+    with replacing(artifact("probability_basis")) as path:
+        save_file(
+            {
+                f"{survey}_{name}": np.ascontiguousarray(value)
+                for survey, pair in fitted.items()
+                for name, value in zip(("mean", "directions"), pair, strict=True)
+            },
+            path,
+        )
 
 
 def inputs(row: dict) -> dict[str, torch.Tensor]:
@@ -282,7 +284,10 @@ def record(
 def generate_predictions() -> None:
     fitted = bases()
     save_prediction_basis(fitted)
-    with pa.ipc.new_file(artifact("probabilities"), PREDICTIONS) as writer:
+    with (
+        replacing(artifact("probabilities")) as path,
+        pa.ipc.new_file(path, PREDICTIONS) as writer,
+    ):
         for chunk in batched(rows("predict"), BATCH):
             writer.write_batch(
                 prediction_batch(

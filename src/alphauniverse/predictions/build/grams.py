@@ -18,6 +18,7 @@ from alphauniverse.config import (
     WIDTHS,
     artifact,
     device,
+    replacing,
 )
 from alphauniverse.predictions import store as predictions
 
@@ -163,6 +164,7 @@ def generate_token_grams() -> None:
     try:
         for mode in TOKEN_GRAMS:
             for name, matrix in gram(mode, forms(mode)).items():
-                save_file({"gram": matrix}, artifact(f"token_gram_{name}"))
+                with replacing(artifact(f"token_gram_{name}")) as path:
+                    save_file({"gram": matrix}, path)
     finally:
         torch.backends.cuda.matmul.fp32_precision = previous

@@ -302,9 +302,7 @@ def part_path(index: int) -> Path:
 
 def written(path: Path, table: Callable[[], pa.Table]) -> None:
     if not path.exists():
-        hidden = path.with_name(f".{path.name}")
-        save_table(hidden, table())
-        hidden.rename(path)
+        save_table(path, table())
 
 
 def generate_text_views() -> None:

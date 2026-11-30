@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal, get_args
@@ -128,10 +130,6 @@ def store_schema(role: str) -> pa.Schema:
         [pa.field("object_id", pa.string(), nullable=False)]
         + [pa.field(survey, cell) for survey in STORE_COLUMNS]
     )
-
-
-def store_writer(role: str) -> pa.ipc.RecordBatchFileWriter:
-    return pa.ipc.new_file(artifact(role), store_schema(role))
 
 
 TEXT_VIEWS = pa.schema(
@@ -325,8 +323,18 @@ def tensor(column: pa.ChunkedArray) -> np.ndarray:
     return column.combine_chunks().to_tensor().to_numpy()
 
 
+@contextmanager
+def replacing(path: Path) -> Iterator[Path]:
+    temporary = path.with_name(f".{path.name}")
+    yield temporary
+    temporary.replace(path)
+
+
 def save_table(path: Path, table: pa.Table) -> None:
-    with pa.ipc.new_file(path, table.schema) as writer:
+    with (
+        replacing(path) as temporary,
+        pa.ipc.new_file(temporary, table.schema) as writer,
+    ):
         writer.write_table(table)
 
 

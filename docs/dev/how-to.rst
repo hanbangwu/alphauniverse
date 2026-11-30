@@ -25,7 +25,7 @@ The dataset is built outside the deployed pipeline:
 
    uv run --group dataset python -m scripts.alphauniverse_cosmos
 
-The library's build, on the machine it runs on, builds every library product into ``ALPHAUNIVERSE_DATA_DIR`` (``artifacts`` by default), emptied first with ``fresh``, from the dataset at ``DATASET_REVISION``; the AION steps need a GPU. Given a Hugging Face dataset repository, it then uploads the directory there in one commit, which needs a token with write access, from ``HF_TOKEN`` or a login:
+The library's build, on the machine it runs on, builds the library's products into ``ALPHAUNIVERSE_DATA_DIR`` (``artifacts`` by default) from the dataset at ``DATASET_REVISION``; the AION steps need a GPU. A step runs when any of its products is missing or an earlier step ran, so a stopped build resumes; ``fresh`` empties the directory first, which reruns every step and is needed after a change to a build step. Given a Hugging Face dataset repository, it then uploads the directory there in one commit, which needs a token with write access, from ``HF_TOKEN`` or a login:
 
 .. code-block:: sh
 
@@ -48,7 +48,7 @@ The server's map artifacts are built on Modal, from the library's artifacts at `
 
 Each benchmark first builds the files only benchmarks read that the volume lacks; delete them to rebuild.
 
-A failed job leaves its artifacts incomplete; rerun it. Text artifacts are not keyed by text model: after changing ``WEMM``, move ``text_views``, ``text_views_held_out``, ``text_regression``, ``text_bases``, ``text_vectors`` and ``text_query_mean`` aside before rerunning ``generate_text_views``, ``train_text_regression`` and ``generate_text_vectors``, or new views are mixed with old ones, and delete ``pairs_image`` and ``pairs_spectrum``, which hold the text model's embeddings that ``text_search_quality`` scores queries against and rebuilds.
+A failed server job leaves its artifacts incomplete; rerun it. Text artifacts are not keyed by text model: after changing ``WEMM``, move ``text_views``, ``text_views_held_out``, ``text_regression``, ``text_bases``, ``text_vectors`` and ``text_query_mean`` aside before rerunning ``generate_text_views``, ``train_text_regression`` and ``generate_text_vectors``, or new views are mixed with old ones, and delete ``pairs_image`` and ``pairs_spectrum``, which hold the text model's embeddings that ``text_search_quality`` scores queries against and rebuilds.
 
 These commands write to the volume production serves from. To build into the ``dev`` Modal environment instead, which has its own app, volume and secrets, add ``--env dev`` after ``modal run``.
 

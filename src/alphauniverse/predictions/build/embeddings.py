@@ -12,6 +12,7 @@ from alphauniverse.config import (
     TOKEN_EMBEDDING_RANK,
     artifact,
     device,
+    replacing,
     save_table,
     tensor,
     tensor_array,
@@ -52,13 +53,14 @@ def embedding(gram: torch.Tensor) -> dict[str, torch.Tensor]:
 
 def saved(role: str, found: dict[str, torch.Tensor]) -> None:
     singular_values = found.pop("singular_values")
-    save_file(
-        {
-            "singular_values": singular_values,
-            **{part: values.float().contiguous() for part, values in found.items()},
-        },
-        artifact(role),
-    )
+    with replacing(artifact(role)) as path:
+        save_file(
+            {
+                "singular_values": singular_values,
+                **{part: values.float().contiguous() for part, values in found.items()},
+            },
+            path,
+        )
 
 
 def generate_token_embeddings() -> None:

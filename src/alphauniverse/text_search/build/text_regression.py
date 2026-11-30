@@ -35,6 +35,7 @@ from alphauniverse.config import (
     WEMM_DIM,
     artifact,
     device,
+    replacing,
     save_table,
     tensor,
     tensor_array,
@@ -425,11 +426,10 @@ def train_text_regression() -> None:
         found = {"views": len(owners)} | report(average.module, held, bases)
         run.summary.update(found)
         print(json.dumps(found, indent=1))
-    save_model(average.module, artifact("text_regression"))
-    save_file(
-        {name: value.contiguous() for name, value in bases.items()},
-        artifact("text_bases"),
-    )
+    with replacing(artifact("text_regression")) as path:
+        save_model(average.module, path)
+    with replacing(artifact("text_bases")) as path:
+        save_file({name: value.contiguous() for name, value in bases.items()}, path)
 
 
 def stored_regression() -> tuple[Regression, Bases]:
@@ -479,10 +479,8 @@ def generate_text_vectors() -> None:
             {"object_id": stored.column("object_id"), "vectors": tensor_array(vectors)}
         ),
     )
-    save_arrays(
-        {"query_mean": embed_queries(generic_queries()).mean(axis=0)},
-        artifact("text_query_mean"),
-    )
+    with replacing(artifact("text_query_mean")) as path:
+        save_arrays({"query_mean": embed_queries(generic_queries()).mean(axis=0)}, path)
 
 
 def generic_queries() -> list[str]:

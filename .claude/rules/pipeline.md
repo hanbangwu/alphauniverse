@@ -27,4 +27,5 @@ paths:
 
 - A pull request that changes what a `generate_*` job writes names the jobs that must be rerun, in order, before the change can deploy.
 - A change to an artifact's schema updates `scripts/fixture.py` and the artifact's prose in `docs/dev/reference.rst` together.
+- A library build step writes each product through `alphauniverse.config.replacing` and lists it under its step in `alphauniverse.build.STEPS`.
 - Code that reads an artifact larger than one batch reads it in batches into preallocated arrays, and never holds a second copy of it.

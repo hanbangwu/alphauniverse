@@ -44,7 +44,6 @@ from alphauniverse.config import (
     galaxy_count,
     save_table,
     store_schema,
-    store_writer,
     tensor_array,
 )
 from alphauniverse.dataset.dataset import dataset
@@ -125,22 +124,21 @@ def _store(
     cells: dict[str, list[np.ndarray | None]],
     galaxies: int,
 ) -> None:
-    with store_writer(role) as writer:
-        writer.write_table(
-            pa.table(
-                {
-                    "object_id": identifiers(galaxies),
-                    **{
-                        survey: [
-                            None if cell is None else list(cell)
-                            for cell in cells[survey]
-                        ]
-                        for survey in STORE_COLUMNS
-                    },
+    save_table(
+        artifact(role),
+        pa.table(
+            {
+                "object_id": identifiers(galaxies),
+                **{
+                    survey: [
+                        None if cell is None else list(cell) for cell in cells[survey]
+                    ]
+                    for survey in STORE_COLUMNS
                 },
-                schema=store_schema(role),
-            )
-        )
+            },
+            schema=store_schema(role),
+        ),
+    )
 
 
 def _predictions(rng: np.random.Generator, galaxies: int) -> None:

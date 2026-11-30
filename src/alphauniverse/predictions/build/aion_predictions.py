@@ -28,6 +28,7 @@ from alphauniverse.config import (
     ImageSurvey,
     artifact,
     device,
+    replacing,
     tensor_array,
 )
 from alphauniverse.encoding.build import encode
@@ -230,9 +231,10 @@ def generate_aion_predictions() -> None:
                     }
                 )
                 if mode not in writers:
+                    path = stack.enter_context(
+                        replacing(artifact(f"aion_prediction_{mode}"))
+                    )
                     writers[mode] = stack.enter_context(
-                        pa.ipc.new_file(
-                            artifact(f"aion_prediction_{mode}"), batch.schema
-                        )
+                        pa.ipc.new_file(path, batch.schema)
                     )
                 writers[mode].write_batch(batch)
