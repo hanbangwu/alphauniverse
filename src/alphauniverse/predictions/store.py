@@ -13,20 +13,20 @@ from alphauniverse.config import (
     SPECTRUM_TOKEN_RANK,
     TABLE_MODES,
     TOP_CODES,
-    artifact,
+    downloaded,
+    streamed,
     tensor,
 )
-from alphauniverse.encoding.store import source
 
 
 @cache
 def predictions() -> pa.Table:
-    return pa.ipc.open_file(pa.memory_map(str(artifact("probabilities")))).read_all()
+    return pa.ipc.open_file(pa.memory_map(str(downloaded("probabilities")))).read_all()
 
 
 @cache
 def prediction_basis() -> dict[str, tuple[np.ndarray, np.ndarray]]:
-    stored = load_file(artifact("probability_basis"))
+    stored = load_file(downloaded("probability_basis"))
     return {
         survey: (stored[f"{survey}_mean"], stored[f"{survey}_directions"])
         for survey in SPECTRUM_MODES.values()
@@ -118,10 +118,6 @@ def distributions(mode: str, form: np.ndarray) -> np.ndarray:
     return form
 
 
-@cache
-def aion_predictions(mode: str) -> pa.ChunkedArray:
-    return source(f"aion_prediction_{mode}").to_table().column("prediction")
-
-
 def aion_prediction(mode: str, galaxies: ArrayLike) -> np.ndarray:
-    return tensor(aion_predictions(mode).take(galaxies))
+    found = streamed(f"aion_prediction_{mode}").take(galaxies, columns=["prediction"])
+    return tensor(found.column("prediction"))

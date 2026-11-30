@@ -26,7 +26,6 @@ The [**website**](https://alphauniverse.aiforscientists.org) is a GUI for alphaU
 Run the website locally with [uv](https://docs.astral.sh/uv/) and [bun](https://bun.sh):
 
 ```sh
-uv run hf download hanbangwu/alphauniverse --repo-type dataset --local-dir artifacts  # download data products
-ACCESS_PASSWORD=local uv run fastapi dev server/main.py                               # start server
-cd web && bun install && bun run dev                                                  # start web app
+ACCESS_PASSWORD=local uv run fastapi dev server/main.py  # start server
+cd web && bun install && bun run dev                     # start web app
 ```

@@ -15,7 +15,7 @@ from alphauniverse.config import (
     GRAM_NAMES,
     TOKEN_EMBEDDING_RANK,
     TOKEN_GRAMS,
-    artifact,
+    downloaded,
 )
 from alphauniverse.predictions.build import embeddings
 from benchmarks.common import (
@@ -104,7 +104,7 @@ def measure() -> dict[str, Any]:
             * eigenvalues[-TOKEN_EMBEDDING_RANK:].clamp_min(0).sqrt()
         )
         positions = positions.flip(1).float()
-        stored = load_file(artifact(f"token_embedding_{name}"))
+        stored = load_file(downloaded(f"token_embedding_{name}"))
         vectors[name] = {
             part: torch.from_numpy(stored[part]).to(symmetric.device)
             for part in ("queries", "galleries", "offsets")

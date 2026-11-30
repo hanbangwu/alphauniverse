@@ -15,7 +15,7 @@ The ``text`` extra adds text search; ``build`` adds what building the data needs
 Data
 ----
 
-The library reads its data products from the directory named by ``ALPHAUNIVERSE_DATA_DIR``, ``artifacts`` by default. Download the published ones from the ``hanbangwu/alphauniverse`` dataset repository, or build them with :func:`alphauniverse.build.build`, which needs a GPU.
+The library reads its data products from the ``hanbangwu/alphauniverse`` dataset repository on Hugging Face at a pinned revision. A function that reads one galaxy reads only the byte ranges it needs; a product read in full, as a search reads its gallery, is downloaded once into the Hugging Face cache. :func:`alphauniverse.build.build` builds the products, and needs a GPU.
 
 Galaxies are named by their Legacy Survey ``object_id``.
 

@@ -13,6 +13,8 @@ import pyarrow.dataset as ds
 from aion.fourm.modality_info import MODALITY_INFO
 from aion.modalities import DESISpectrum, LegacySurveyImage
 from annotated_types import Predicate
+from huggingface_hub import HfFileSystem, hf_hub_download
+from pyarrow.fs import FSSpecHandler, PyFileSystem
 from pydantic import Field
 
 if TYPE_CHECKING:
@@ -305,11 +307,43 @@ PREDICTIONS = pa.schema(
 )
 
 
-BUILD_DIR = Path(os.environ.get("ALPHAUNIVERSE_DATA_DIR", "artifacts"))
+PRODUCTS_REPOSITORY = "hanbangwu/alphauniverse"
+PRODUCTS_REVISION = "603550d77cdf965a168e538b2e33fa85977aacaf"
+BUILD_DIR: Path | None = None
+
+
+def file_name(role: str) -> str:
+    return f"{role}.{ARTIFACTS[role]}"
 
 
 def artifact(role: str) -> Path:
-    return BUILD_DIR / f"{role}.{ARTIFACTS[role]}"
+    if BUILD_DIR is None:
+        raise RuntimeError("no build directory outside alphauniverse.build.build")
+    return BUILD_DIR / file_name(role)
+
+
+def downloaded(role: str) -> Path:
+    if BUILD_DIR is not None:
+        return artifact(role)
+    return Path(
+        hf_hub_download(
+            PRODUCTS_REPOSITORY,
+            file_name(role),
+            repo_type="dataset",
+            revision=PRODUCTS_REVISION,
+        )
+    )
+
+
+@cache
+def streamed(role: str) -> ds.Dataset:
+    if BUILD_DIR is not None:
+        return ds.dataset(artifact(role), format=ARTIFACTS[role])
+    return ds.dataset(
+        f"datasets/{PRODUCTS_REPOSITORY}@{PRODUCTS_REVISION}/{file_name(role)}",
+        format=ARTIFACTS[role],
+        filesystem=PyFileSystem(FSSpecHandler(HfFileSystem())),
+    )
 
 
 def tensor_array(values: np.ndarray) -> pa.Array:
@@ -340,7 +374,7 @@ def save_table(path: Path, table: pa.Table) -> None:
 
 @cache
 def galaxy_count() -> int:
-    return ds.dataset(artifact("tokens"), format=ARTIFACTS["tokens"]).count_rows()
+    return ds.dataset(downloaded("tokens"), format=ARTIFACTS["tokens"]).count_rows()
 
 
 GalaxyIndex = Annotated[

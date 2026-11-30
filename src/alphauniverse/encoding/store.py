@@ -6,16 +6,13 @@ import pyarrow.compute as pc
 import pyarrow.dataset as ds
 from pyarrow.fs import LocalFileSystem
 
-from alphauniverse.config import (
-    ARTIFACTS,
-    artifact,
-)
+from alphauniverse.config import ARTIFACTS, downloaded
 
 
 @cache
 def source(role: str) -> ds.Dataset:
     return ds.dataset(
-        artifact(role),
+        downloaded(role),
         format=ARTIFACTS[role],
         filesystem=LocalFileSystem(use_mmap=True),
     )

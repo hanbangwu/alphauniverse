@@ -12,7 +12,6 @@ from datasets import Dataset, Features, Sequence, Value
 from safetensors.numpy import save_file
 from scipy.special import softmax
 
-from alphauniverse import config
 from alphauniverse.config import (
     AION_EMBEDDING_DIM,
     AION_SPECTRUM_GRID,
@@ -44,6 +43,7 @@ from alphauniverse.config import (
     galaxy_count,
     save_table,
     store_schema,
+    streamed,
     tensor_array,
 )
 from alphauniverse.dataset.dataset import dataset
@@ -54,7 +54,6 @@ from alphauniverse.predictions.build.predictions import (
     save_prediction_basis,
 )
 from alphauniverse.predictions.store import (
-    aion_predictions,
     basis,
     prediction_basis,
     predictions,
@@ -287,6 +286,7 @@ def _observed(
 
 
 def _dataset(
+    directory: Path,
     rng: np.random.Generator,
     galaxies: int,
     made: dict[str, np.ndarray],
@@ -369,7 +369,7 @@ def _dataset(
                 },
             }
         ),
-    ).save_to_disk(config.BUILD_DIR / "dataset")
+    ).save_to_disk(directory / "dataset")
 
 
 def _text_views(rng: np.random.Generator, galaxies: int) -> None:
@@ -452,7 +452,7 @@ def forget() -> None:
         galaxy_count,
         source,
         tokens,
-        aion_predictions,
+        streamed,
         text_vectors,
         predictions,
         prediction_basis,
@@ -468,11 +468,10 @@ def forget() -> None:
         cached.cache_clear()
 
 
-def build(galaxies: int) -> Path:
+def build(directory: Path, galaxies: int) -> Path:
     forget()
-    target = config.BUILD_DIR
-    shutil.rmtree(target, ignore_errors=True)
-    target.mkdir(parents=True)
+    shutil.rmtree(directory, ignore_errors=True)
+    directory.mkdir(parents=True)
 
     rng = np.random.default_rng(SEED)
     centers = rng.standard_normal((CLUSTERS, AION_EMBEDDING_DIM)).astype(np.float32)
@@ -515,7 +514,7 @@ def build(galaxies: int) -> Path:
 
     _predictions(rng, galaxies)
     made = _aion_predictions(rng, galaxies)
-    _dataset(rng, galaxies, made)
+    _dataset(directory, rng, galaxies, made)
     pq.write_table(_properties(rng, galaxies), server_artifact("properties"))
     _token_embeddings(rng, galaxies)
     generate_token_search()
@@ -523,4 +522,4 @@ def build(galaxies: int) -> Path:
     _text_vectors(rng, galaxies)
 
     forget()
-    return target
+    return directory

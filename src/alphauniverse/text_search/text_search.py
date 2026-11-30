@@ -17,8 +17,8 @@ from alphauniverse.config import (
     QUERY_PREFIX,
     WEMM,
     WEMM_DIM,
-    artifact,
     device,
+    downloaded,
     tensor,
 )
 from alphauniverse.encoding.store import source
@@ -98,7 +98,9 @@ def text_vectors() -> TextVectors:
         rows = torch.from_numpy(np.array(modes[start : start + BATCH]))
         vectors[start : start + BATCH] = rows.sum(dim=1)
         baseline += rows.sum(dim=0)
-    query_mean = torch.from_numpy(load_file(artifact("text_query_mean"))["query_mean"])
+    query_mean = torch.from_numpy(
+        load_file(downloaded("text_query_mean"))["query_mean"]
+    )
     return TextVectors(modes, vectors, baseline / len(modes), query_mean)
 
 

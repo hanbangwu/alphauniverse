@@ -5,9 +5,15 @@ from typing import TYPE_CHECKING
 
 from fastapi import Depends, FastAPI
 
-from alphauniverse.config import GRAM_NAMES, MODES, OBSERVATIONS, galaxy_count
+from alphauniverse.config import (
+    GRAM_NAMES,
+    MODES,
+    OBSERVATIONS,
+    galaxy_count,
+    streamed,
+)
 from alphauniverse.encoding.store import object_ids, observed
-from alphauniverse.predictions.store import aion_predictions, basis, predictions
+from alphauniverse.predictions.store import basis, predictions
 from alphauniverse.predictions.whole_mode import stored
 from server.dataset import routes as dataset_routes
 from server.encoding import routes as encoding_routes
@@ -34,7 +40,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     for column in OBSERVATIONS:
         observed(column)
     for mode in MODES:
-        aion_predictions(mode)
+        streamed(f"aion_prediction_{mode}")
     for name in GRAM_NAMES:
         stored(name)
     yield

@@ -27,6 +27,6 @@ def test_a_build_resumes_at_the_first_step_missing_a_product(
         artifact(roles[0]).touch()
     artifact("probabilities").unlink()
 
-    build_module.build()
+    build_module.build(tmp_path)
 
     assert ran == ["probabilities", "joint_embedding"]

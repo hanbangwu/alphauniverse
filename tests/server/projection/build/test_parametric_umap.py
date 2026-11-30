@@ -29,7 +29,7 @@ def runs(
         patch.setattr(umap_module, "WANDB_MODE", "disabled")
         patch.setattr(umap_module, "EPOCHS", 1)
         try:
-            build(GALAXIES)
+            build(directory, GALAXIES)
             tables = []
             for _ in range(2):
                 for role in PROJECTIONS:

@@ -6,14 +6,14 @@ import torch
 from safetensors import safe_open
 from safetensors.numpy import load_file
 
-from alphauniverse import config
 from alphauniverse.config import (
     AION_EMBEDDING_DIM,
     GRAM_NAMES,
     WEMM_DIM,
-    artifact,
     device,
+    downloaded,
 )
+from modal_app import CACHE_PATH
 
 BENCHMARK_ARTIFACTS: dict[str, str] = {
     "pairs_image": "parquet",
@@ -34,11 +34,11 @@ LOAD_BATCH = 1024
 
 
 def benchmark_artifact(role: str) -> Path:
-    return config.BUILD_DIR / f"{role}.{BENCHMARK_ARTIFACTS[role]}"
+    return Path(CACHE_PATH) / f"{role}.{BENCHMARK_ARTIFACTS[role]}"
 
 
 def any_artifact(role: str) -> Path:
-    return benchmark_artifact(role) if role in BENCHMARK_ARTIFACTS else artifact(role)
+    return benchmark_artifact(role) if role in BENCHMARK_ARTIFACTS else downloaded(role)
 
 
 def arrays(role: str) -> dict[str, np.ndarray]:

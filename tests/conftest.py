@@ -28,9 +28,9 @@ def tree() -> Iterator[Path]:
         patch.setattr(
             dataset_module,
             "load_dataset",
-            lambda *_, **__: load_from_disk(config.BUILD_DIR / "dataset"),
+            lambda *_, **__: load_from_disk(fixtures / "dataset"),
         )
-        yield build(GALAXIES)
+        yield build(fixtures, GALAXIES)
 
 
 @pytest.fixture(scope="module")

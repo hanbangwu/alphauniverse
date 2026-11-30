@@ -1,4 +1,5 @@
 import shutil
+from pathlib import Path
 
 from huggingface_hub import HfApi
 
@@ -46,18 +47,20 @@ STEPS = {
 }
 
 
-def build(repository: str | None = None, fresh: bool = False) -> None:
+def build(directory: Path, repository: str | None = None, fresh: bool = False) -> None:
     """Build every data product, and optionally upload them.
 
     Builds the products, in order, from the ``hanbangwu/alphauniverse-cosmos``
-    dataset at its pinned revision into the directory named by
-    ``ALPHAUNIVERSE_DATA_DIR``, ``artifacts`` by default. A step runs when any
-    of its products is missing or an earlier step ran, so a stopped build
-    resumes; each product appears under its name only once written in full.
-    Runs on the machine it is called on; the AION steps need a GPU.
+    dataset at its pinned revision into ``directory``, and reads earlier
+    products from it. A step runs when any of its products is missing or an
+    earlier step ran, so a stopped build resumes; each product appears under
+    its name only once written in full. Runs on the machine it is called on;
+    the AION steps need a GPU.
 
     Parameters
     ----------
+    directory : pathlib.Path
+        Directory to build into.
     repository : str, optional
         Hugging Face dataset repository, such as ``"hanbangwu/alphauniverse"``,
         to upload the directory to in one commit, creating it if missing. The
@@ -68,9 +71,10 @@ def build(repository: str | None = None, fresh: bool = False) -> None:
         built by older code are kept, and files no step writes stay and are
         uploaded too.
     """
+    config.BUILD_DIR = directory
     if fresh:
-        shutil.rmtree(config.BUILD_DIR, ignore_errors=True)
-    config.BUILD_DIR.mkdir(parents=True, exist_ok=True)
+        shutil.rmtree(directory, ignore_errors=True)
+    directory.mkdir(parents=True, exist_ok=True)
     ran = False
     for step, roles in STEPS.items():
         if ran or not all(artifact(role).exists() for role in roles):
@@ -83,6 +87,6 @@ def build(repository: str | None = None, fresh: bool = False) -> None:
     api.upload_folder(
         repo_id=repository,
         repo_type="dataset",
-        folder_path=config.BUILD_DIR,
+        folder_path=directory,
         commit_message=f"Build from {DATASET_AUTHOR}/{DATASET_NAME}@{DATASET_REVISION}",
     )
