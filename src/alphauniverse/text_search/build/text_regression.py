@@ -36,7 +36,7 @@ from alphauniverse.config import (
 from alphauniverse.encoding.store import rows
 from alphauniverse.predictions.build import embeddings
 from alphauniverse.text_search.build import text_views
-from alphauniverse.text_search.text_search import embed_query
+from alphauniverse.text_search.text_search import embed_queries
 
 HIDDEN = 512
 KIND_WIDTH = 16
@@ -355,7 +355,6 @@ def train_text_regression() -> None:
     bases = fitted_bases(first_kinds, first_found) | whitening(
         joint[text_views.training()]
     )
-    del first_kinds, first_found
     held = evaluated(joint, bases)
     everything = torch.ones(1, len(GRAM_NAMES), device=device())
     count = TEXT_VIEW_PARTS * VIEWS_PER_PART
@@ -473,7 +472,7 @@ def generate_text_vectors() -> None:
     np.save(artifact("text_vectors"), vectors)
     np.save(
         artifact("text_query_mean"),
-        np.mean([embed_query(text) for text in generic_queries()], axis=0),
+        embed_queries(generic_queries()).mean(axis=0),
     )
 
 

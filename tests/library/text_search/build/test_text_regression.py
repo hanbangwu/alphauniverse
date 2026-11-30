@@ -14,7 +14,6 @@ from alphauniverse.config import (
     GRAM_NAMES,
     MODES,
     TEXT_VIEWS,
-    TEXT_VIEWS_HELD_OUT,
     VIEW_COMBINATIONS,
     VIEW_TYPES,
     WEMM_DIM,
@@ -188,7 +187,7 @@ def test_training_uses_every_part_for_a_fixed_number_of_steps(
                     vectors.ravel(), WEMM_DIM
                 ),
             },
-            schema=TEXT_VIEWS_HELD_OUT,
+            schema=TEXT_VIEWS,
         ),
         tmp_path / "text_views_held_out.parquet",
     )
@@ -282,7 +281,11 @@ def test_a_galaxy_s_text_vectors_do_not_depend_on_its_batch(
     monkeypatch.setattr(
         text_regression, "generic_queries", lambda: [str(index) for index in range(4)]
     )
-    monkeypatch.setattr(text_regression, "embed_query", lambda text: queries[int(text)])
+    monkeypatch.setattr(
+        text_regression,
+        "embed_queries",
+        lambda texts: queries[[int(text) for text in texts]],
+    )
 
     text_regression.generate_text_vectors()
 

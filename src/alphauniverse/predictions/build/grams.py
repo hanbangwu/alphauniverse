@@ -157,7 +157,11 @@ def gram(mode: str, galaxies: Forms) -> dict[str, torch.Tensor]:
 
 
 def generate_token_grams() -> None:
+    previous = torch.backends.cuda.matmul.fp32_precision
     torch.backends.cuda.matmul.fp32_precision = "tf32"
-    for mode in TOKEN_GRAMS:
-        for name, matrix in gram(mode, forms(mode)).items():
-            np.save(artifact(f"token_gram_{name}"), matrix.cpu().numpy())
+    try:
+        for mode in TOKEN_GRAMS:
+            for name, matrix in gram(mode, forms(mode)).items():
+                np.save(artifact(f"token_gram_{name}"), matrix.cpu().numpy())
+    finally:
+        torch.backends.cuda.matmul.fp32_precision = previous

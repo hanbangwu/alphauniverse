@@ -25,7 +25,7 @@ from alphauniverse.encoding.store import rows
 from alphauniverse.text_search.build.text_regression import FRAMES, generic_queries
 from alphauniverse.text_search.text_search import (
     TextQuery,
-    embed_query,
+    embed_queries,
     query_directions,
     text_vectors,
 )
@@ -472,7 +472,7 @@ def pairs(modality: TextModality) -> tuple[np.ndarray, torch.Tensor, torch.Tenso
 
 
 def embedded(texts: list[str]) -> np.ndarray:
-    return np.stack([embed_query(text) for text in texts])
+    return embed_queries(texts)
 
 
 @app.function(

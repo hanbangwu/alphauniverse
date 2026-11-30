@@ -141,13 +141,6 @@ TEXT_VIEWS = pa.schema(
         pa.field("embedding", pa.list_(pa.float16(), WEMM_DIM)),
     ]
 )
-TEXT_VIEWS_HELD_OUT = pa.schema(
-    [
-        pa.field("object_id", pa.string(), nullable=False),
-        pa.field("view_type", pa.int8()),
-        pa.field("embedding", pa.list_(pa.float16(), WEMM_DIM)),
-    ]
-)
 
 TOP_CODES = 64
 KEPT = 16

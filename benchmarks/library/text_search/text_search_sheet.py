@@ -12,7 +12,7 @@ import pyarrow.parquet as pq
 from alphauniverse.config import DATASET_REVISION
 from alphauniverse.dataset.dataset import encode
 from alphauniverse.text_search.text_search import (
-    embed_query,
+    embed_queries,
     query_directions,
     text_vectors,
 )
@@ -68,9 +68,7 @@ def pages(scores: dict[str, np.ndarray]) -> dict[str, dict[str, Any]]:
 
 def production_pages() -> dict[str, dict[str, Any]]:
     stored = text_vectors()
-    directions = query_directions(
-        np.stack([embed_query(text) for text in QUERIES]), stored.query_mean
-    )
+    directions = query_directions(embed_queries(list(QUERIES)), stored.query_mean)
     return pages(dict(zip(QUERIES, (directions @ stored.vectors.T).numpy())))
 
 

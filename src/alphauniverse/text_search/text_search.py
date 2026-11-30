@@ -77,9 +77,13 @@ def augmented(text: str) -> str:
 
 
 def embed_query(text: str) -> np.ndarray:
+    return embed_queries([text])[0]
+
+
+def embed_queries(texts: list[str]) -> np.ndarray:
     with LOADING:
         model = text_model()
-    return model.encode_query(augmented(text), normalize_embeddings=True)
+    return model.encode_query(list(map(augmented, texts)), normalize_embeddings=True)
 
 
 @cache

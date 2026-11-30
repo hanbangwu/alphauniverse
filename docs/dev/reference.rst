@@ -109,11 +109,7 @@ Artifacts
    :no-index:
    :no-value:
 
-``text_views_held_out`` holds the views ``train_text_regression`` checks the regression against: one of every type available to each of 500 :term:`held out` galaxies, the prototype's 143 among them, drawn from a random stream of their own:
-
-.. autodata:: alphauniverse.config.TEXT_VIEWS_HELD_OUT
-   :no-index:
-   :no-value:
+``text_views_held_out`` holds the views ``train_text_regression`` checks the regression against: one of every type available to each of 500 :term:`held out` galaxies, the prototype's 143 among them, drawn from a random stream of their own, in the schema of ``text_views``.
 
 ``text_bases`` is an ``np.savez`` of the coordinates ``train_text_regression`` fits on the first round of ``text_views``. Per view type, ``mean`` is the mean of its embeddings (26 × 1,024), and a 128-component PCA of its mean-subtracted unit embeddings gives ``components`` (26 × 128 × 1,024), ``center`` (26 × 1,024) and ``scale`` (26 × 128), each component's standard deviation, raised to at least a tenth of the type's median so that no target is divided by a near-zero spread; a type with fewer than 128 views in the round takes its PCA from its mode's three types together. ``offset`` and ``projection`` whiten ``joint_embedding`` to 256 components over the training galaxies. ``text_regression`` is a ``torch.save`` of the regression's weights: a network that predicts a view's 128 coefficients from its type and the whitened joint embedding, trained by squared error. In training, each of the joint embedding's 11 blocks is dropped with probability 0.3, and all of them with probability 0.1. It first runs ``generate_text_views`` for 200 parts and the held-out views, then trains on all 800,000 stored views for 111,000 steps of 512 views each, drawn so that every view type a galaxy has is as likely as any other, and keeps an exponential moving average of its weights, which it stores at the end. Every 6,000 steps it logs the training loss and the :term:`identification` of the held-out views, scoring each by its dot product with a galaxy's prediction for the view's type; neither decides when to stop. Its final report, which adds the identification of the prototype's galaxies and with each mode's blocks dropped or alone, goes to Weights & Biases and the job's log.
 

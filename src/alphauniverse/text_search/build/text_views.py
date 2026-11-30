@@ -28,7 +28,6 @@ from alphauniverse.config import (
     TABLE_MODES,
     TEXT_VIEW_PARTS,
     TEXT_VIEWS,
-    TEXT_VIEWS_HELD_OUT,
     TOKEN_SURVEYS,
     VIEW_COMBINATIONS,
     VIEW_KINDS,
@@ -293,7 +292,7 @@ def held_out_views(pool: Executor) -> pa.Table:
             "view_type": view_types,
             "embedding": embedded(owners, view_types, rng, pool),
         },
-        schema=TEXT_VIEWS_HELD_OUT,
+        schema=TEXT_VIEWS,
     )
 
 
