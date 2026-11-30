@@ -14,7 +14,10 @@ def galaxies() -> int:
 
 @pytest.fixture(scope="session")
 def tree() -> Iterator[Path]:
+    from datasets import load_from_disk
+
     from alphauniverse import config
+    from alphauniverse.dataset import dataset as dataset_module
     from scripts.fixture import GALAXIES, build
     from server import config as server_config
 
@@ -22,6 +25,11 @@ def tree() -> Iterator[Path]:
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(config, "BUILD_DIR", fixtures)
         patch.setattr(server_config, "SERVER_DIR", fixtures)
+        patch.setattr(
+            dataset_module,
+            "load_dataset",
+            lambda *_, **__: load_from_disk(config.BUILD_DIR / "dataset"),
+        )
         yield build(GALAXIES)
 
 

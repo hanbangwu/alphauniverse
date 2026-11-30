@@ -307,11 +307,7 @@ PREDICTIONS = pa.schema(
 )
 
 
-BUILD_DIR = Path(os.environ.get("ALPHAUNIVERSE_DATA_DIR", ".cache"))
-
-
-def dataset_dir() -> Path:
-    return BUILD_DIR / "dataset"
+BUILD_DIR = Path(os.environ.get("ALPHAUNIVERSE_DATA_DIR", "artifacts"))
 
 
 def artifact(role: str) -> Path:

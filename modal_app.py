@@ -43,12 +43,16 @@ build_image = (
     memory=(32 * 1024, 128 * 1024),
     timeout=24 * 60 * 60,
     volumes={CACHE_PATH: cache_volume},
-    secrets=[modal.Secret.from_name("wandb-secret")],
+    env={"ALPHAUNIVERSE_DATA_DIR": f"{CACHE_PATH}/artifacts"},
+    secrets=[
+        modal.Secret.from_name("wandb-secret"),
+        modal.Secret.from_name("huggingface-secret"),
+    ],
 )
-def generate_library_artifacts() -> None:
+def generate_artifacts(repository: str | None = None, fresh: bool = False) -> None:
     from alphauniverse.build import build
 
-    build()
+    build(repository, fresh)
     cache_volume.commit()
 
 

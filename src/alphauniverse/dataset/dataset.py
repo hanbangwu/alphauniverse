@@ -5,7 +5,7 @@ import numpy as np
 import PIL.Image
 import pyarrow as pa
 from aion.fourm.modality_info import MODALITY_INFO
-from datasets import Dataset, load_dataset, load_from_disk
+from datasets import Dataset, load_dataset
 
 from alphauniverse.config import (
     DATASET_AUTHOR,
@@ -20,7 +20,6 @@ from alphauniverse.config import (
     TOKEN_SURVEYS,
     ImageSurvey,
     SpectrumSurvey,
-    dataset_dir,
 )
 
 RGB_SCALES = {"g": 6.0, "r": 3.4, "i": 3.0, "z": 2.2}
@@ -37,8 +36,6 @@ HSC_TO_NANOMAGGIES = 10 ** (-0.4 * (HSC_ZERO_POINT - LS_ZERO_POINT))
 
 @cache
 def dataset() -> Dataset:
-    if dataset_dir().exists():
-        return load_from_disk(dataset_dir())
     return load_dataset(
         f"{DATASET_AUTHOR}/{DATASET_NAME}", split="train", revision=DATASET_REVISION
     )

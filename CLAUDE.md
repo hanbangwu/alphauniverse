@@ -8,7 +8,7 @@ This repository is the `alphauniverse` library. The website (`server/`, `web/`),
 | -------------------- | -------------------------------------------------------- |
 | `src/alphauniverse/` | Library: search, predictions and the build of its data   |
 | `server/`            | FastAPI app, display code and the map builds             |
-| `scripts/`           | Dataset build, OpenAPI, dev subset, test fixture         |
+| `scripts/`           | Dataset build, OpenAPI, test fixture                     |
 | `benchmarks/`        | Benchmarks on Modal, split into `library/` and `server/` |
 | `tests/`             | pytest suite, split into `library/` and `server/`        |
 | `web/`               | Web app                                                  |
@@ -23,7 +23,6 @@ uv run --group build pytest                                          # tests
 uv run ruff check src server benchmarks scripts tests modal_app.py   # lint
 uv run ruff format src server benchmarks scripts tests modal_app.py  # format
 uv run lint-imports                                                  # check import contracts
-uv run python -m scripts.dev_subset                                  # build the dev subset on Modal and download it
 uv run python -m scripts.openapi                                     # regenerate web/openapi.json
 ```
 
@@ -113,7 +112,7 @@ uv run --group docs make -C docs html
 
 - The documentation is both for the user to read and serves as internal documentation (readable by the public, but contains details on specific implementations and behind-the-scenes processes, decisions, and assumptions).
 - State only measured figures, or figures computed from them with the computation shown and consistent units.
-- Only use the full dataset (never the fixture or the dev subset) to measure production behavior.
+- Only use the full dataset (never the fixture) to measure production behavior.
 - Do not mix figures from different machines or thread layouts in the same table.
 
 ## Writing

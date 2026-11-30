@@ -6,15 +6,15 @@ Every command runs from the repository root and needs `uv <https://docs.astral.s
 Run the site locally
 --------------------
 
-Build the dev subset on Modal and download it into ``.cache``, then serve the API from it and the web app, which reaches ``http://127.0.0.1:8000`` through Vite's ``/api`` proxy:
+Download the library's products into ``artifacts``, add the server's, then serve the API from them and the web app, which reaches ``http://127.0.0.1:8000`` through Vite's ``/api`` proxy:
 
 .. code-block:: sh
 
-   uv run python -m scripts.dev_subset   # --galaxies, default 128
+   uv run hf download hanbangwu/alphauniverse --repo-type dataset --local-dir artifacts
    ACCESS_PASSWORD=local uv run fastapi dev server/main.py
    cd web && bun install && bun run dev
 
-Enter the same password at ``/login``. ``MODAL_ENVIRONMENT=dev`` before the first command builds the dev subset from the ``dev`` volume. Develop against the dev subset, never measure with it. Without ``.cache/dataset`` the API reads the Hugging Face dataset (24.33 GB at the pinned revision). The first text search downloads WeMM-Embedding.
+Enter the same password at ``/login``. The server's products (``properties`` and the points) are not on Hugging Face; copy them from the volume into ``ALPHAUNIVERSE_SERVER_DIR``. The API reads the Hugging Face dataset (24.33 GB at the pinned revision). The first text search downloads WeMM-Embedding.
 
 Build the dataset and the artifacts
 -----------------------------------
@@ -25,19 +25,20 @@ The dataset is built outside the deployed pipeline:
 
    uv run --group dataset python -m scripts.alphauniverse_cosmos
 
-The library builds the artifacts search reads, in order, on the machine it runs on, into ``ALPHAUNIVERSE_DATA_DIR`` (``.cache`` by default); the AION steps need a GPU:
+The library's build, on the machine it runs on, builds every library product into ``ALPHAUNIVERSE_DATA_DIR`` (``artifacts`` by default), emptied first with ``fresh``, from the dataset at ``DATASET_REVISION``; the AION steps need a GPU. Given a Hugging Face dataset repository, it then uploads the directory there in one commit, which needs a token with write access, from ``HF_TOKEN`` or a login:
 
 .. code-block:: sh
 
-   uv run --extra build python -c "from alphauniverse.build import build; build()"
+   uv run hf auth login
+   uv run --extra build python -c "from alphauniverse.build import build; build('hanbangwu/alphauniverse')"
 
-On Modal, ``generate_library_artifacts`` runs the same build on an H100 into the volume, for up to 24 hours. The Build workflow starts it detached from the branch it runs on, into the ``main`` environment from ``main`` and into ``dev`` from any other branch, and returns once it has started:
+On Modal, ``generate_artifacts`` runs the same build on an L4 into ``/cache/artifacts`` on the volume, for up to 24 hours, with the token from the ``huggingface-secret`` secret, which each Modal environment needs. Start it from the checked-out code, detached so that it keeps running after the command returns; ``--repository`` names the repository to upload to, and without it the build only writes to the volume, and ``--fresh`` empties ``/cache/artifacts`` first:
 
 .. code-block:: sh
 
-   gh workflow run build.yml --ref <branch>
+   uv run modal run --detach --env dev -m modal_app::generate_artifacts --fresh --repository hanbangwu/alphauniverse
 
-The server's map artifacts are then built on Modal, from the library's artifacts on the volume, into ``ALPHAUNIVERSE_SERVER_DIR`` (``ALPHAUNIVERSE_DATA_DIR`` by default); see :doc:`reference` for what each writes:
+The server's map artifacts are built on Modal, from the library's artifacts at ``/cache``, which ``generate_artifacts`` does not write, into ``ALPHAUNIVERSE_SERVER_DIR`` (``ALPHAUNIVERSE_DATA_DIR`` by default); see :doc:`reference` for what each writes:
 
 .. code-block:: sh
 

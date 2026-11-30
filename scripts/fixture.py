@@ -41,7 +41,6 @@ from alphauniverse.config import (
     VIEW_TYPES,
     WEMM_DIM,
     artifact,
-    dataset_dir,
     galaxy_count,
     save_table,
     store_schema,
@@ -372,7 +371,7 @@ def _dataset(
                 },
             }
         ),
-    ).save_to_disk(dataset_dir())
+    ).save_to_disk(config.BUILD_DIR / "dataset")
 
 
 def _text_views(rng: np.random.Generator, galaxies: int) -> None:
