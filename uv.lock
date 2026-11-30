@@ -224,6 +224,7 @@ dependencies = [
     { name = "polymathic-aion", extra = ["torch"] },
     { name = "pyarrow" },
     { name = "pydantic" },
+    { name = "safetensors" },
     { name = "tokenizers" },
     { name = "torch" },
 ]
@@ -300,6 +301,7 @@ requires-dist = [
     { name = "pyarrow", marker = "extra == 'build'", specifier = ">=19.0.0" },
     { name = "pydantic", specifier = ">=2.7.4" },
     { name = "qwen-vl-utils", marker = "extra == 'text'", specifier = ">=0.0.14" },
+    { name = "safetensors", specifier = ">=0.8.0" },
     { name = "scikit-learn", marker = "extra == 'build'", specifier = ">=1.4.2" },
     { name = "sentence-transformers", extras = ["image"], marker = "extra == 'text'", specifier = ">=6.0.0" },
     { name = "tokenizers", specifier = ">=0.15.2" },

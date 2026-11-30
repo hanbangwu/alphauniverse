@@ -13,12 +13,12 @@ from alphauniverse.config import (
     SEED,
     SPECTRUM_MODES,
     TOKEN_SURVEYS,
-    artifact,
 )
 from alphauniverse.dataset.dataset import dataset, redshift
 from alphauniverse.encoding.store import object_ids
 from alphauniverse.predictions import store as predictions
 from alphauniverse.predictions.build import aion_predictions
+from alphauniverse.predictions.build.embeddings import joint_embedding
 from alphauniverse.predictions.build.observations import (
     column_values,
     redshift_rows,
@@ -180,7 +180,7 @@ def probed(features: np.ndarray, values: np.ndarray) -> tuple[np.ndarray, float]
 
 
 def generate_properties() -> None:
-    features = np.load(artifact("joint_embedding"))
+    features = joint_embedding()
     galaxies = np.arange(len(features))
     redshifts, surveys = measured_redshifts(galaxies)
     predicted, width = predicted_redshifts()

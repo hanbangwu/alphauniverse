@@ -17,6 +17,7 @@ from alphauniverse.config import (
     REDSHIFT,
     TOKEN_SURVEYS,
     artifact,
+    tensor,
 )
 from alphauniverse.search import pql
 from server.config import REDSHIFT_TABLE_VALUE
@@ -31,7 +32,7 @@ def _stored(role: str) -> pa.Table:
 
 
 def _aion_prediction(mode: str) -> np.ndarray:
-    return np.load(artifact(f"aion_prediction_{mode}"))
+    return tensor(_stored(f"aion_prediction_{mode}").column("prediction"))
 
 
 @pytest.mark.parametrize("survey", ["ls", "hsc"])

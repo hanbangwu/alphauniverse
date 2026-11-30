@@ -10,6 +10,7 @@ import torch
 import torch.nn.functional as F
 from huggingface_hub import hf_hub_download
 from pydantic import BaseModel, ConfigDict, Field
+from safetensors.numpy import load_file
 from tokenizers import Tokenizer
 
 from alphauniverse.config import (
@@ -18,7 +19,9 @@ from alphauniverse.config import (
     WEMM_DIM,
     artifact,
     device,
+    tensor,
 )
+from alphauniverse.encoding.store import source
 
 if TYPE_CHECKING:
     from sentence_transformers import SentenceTransformer
@@ -88,14 +91,14 @@ def embed_queries(texts: list[str]) -> np.ndarray:
 
 @cache
 def text_vectors() -> TextVectors:
-    modes = np.load(artifact("text_vectors"), mmap_mode="r")
+    modes = tensor(source("text_vectors").to_table().column("vectors"))
     vectors = torch.empty(len(modes), modes.shape[2])
     baseline = torch.zeros(modes.shape[1:])
     for start in range(0, len(modes), BATCH):
         rows = torch.from_numpy(np.array(modes[start : start + BATCH]))
         vectors[start : start + BATCH] = rows.sum(dim=1)
         baseline += rows.sum(dim=0)
-    query_mean = torch.from_numpy(np.load(artifact("text_query_mean")))
+    query_mean = torch.from_numpy(load_file(artifact("text_query_mean"))["query_mean"])
     return TextVectors(modes, vectors, baseline / len(modes), query_mean)
 
 

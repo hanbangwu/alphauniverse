@@ -6,8 +6,8 @@ from pathlib import Path
 from typing import Any
 
 import modal
-import numpy as np
 import torch
+from safetensors.numpy import load_file
 from tqdm import tqdm
 
 from alphauniverse.config import (
@@ -104,7 +104,7 @@ def measure() -> dict[str, Any]:
             * eigenvalues[-TOKEN_EMBEDDING_RANK:].clamp_min(0).sqrt()
         )
         positions = positions.flip(1).float()
-        stored = np.load(artifact(f"token_embedding_{name}"))
+        stored = load_file(artifact(f"token_embedding_{name}"))
         vectors[name] = {
             part: torch.from_numpy(stored[part]).to(symmetric.device)
             for part in ("queries", "galleries", "offsets")

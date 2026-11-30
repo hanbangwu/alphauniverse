@@ -20,11 +20,12 @@ from alphauniverse.config import (
     REDSHIFT_COLUMNS,
     SPECTRUM_MODES,
     TABLE_MODES,
-    artifact,
     device,
+    tensor,
 )
 from alphauniverse.dataset.dataset import usable
 from alphauniverse.encoding.store import tokens
+from alphauniverse.predictions import store as predictions
 from alphauniverse.predictions.build import aion_predictions, observations
 from benchmarks.common import environment, git, memory
 from benchmarks.library.predictions.build import observations as benchmark_observations
@@ -109,7 +110,7 @@ def by_snr(chi2: dict[str, np.ndarray], snr: np.ndarray) -> list[dict[str, Any]]
 
 def image_quality(mode: str, survey: str) -> dict[str, Any]:
     codec = aion_predictions.decoder(mode)
-    stored = np.load(artifact(f"aion_prediction_{mode}"), mmap_mode="r")
+    stored = tensor(predictions.aion_predictions(mode))
     null = stored.mean(axis=0, dtype=np.float64)
     center = (MODALITY_INFO["tok_image"]["input_size"] - 1) / 2
     rows, columns = np.indices(
@@ -158,7 +159,7 @@ def image_quality(mode: str, survey: str) -> dict[str, Any]:
 def spectrum_quality(mode: str, survey: str) -> dict[str, Any]:
     codec = aion_predictions.decoder(mode)
     grid = codec.latent_grid.wavelength.cpu().numpy()
-    stored = np.load(artifact(f"aion_prediction_{mode}"), mmap_mode="r")
+    stored = tensor(predictions.aion_predictions(mode))
     null = stored.mean(axis=0, dtype=np.float64)
     value, _, warning = REDSHIFT_COLUMNS[survey]
     galaxies = observations.observed(mode)
@@ -211,7 +212,7 @@ def table_quality(mode: str) -> dict[str, Any]:
     own = np.concatenate(
         [own_codes(mode, part, first, len(values)) for part in chunks(galaxies)]
     )
-    stored = np.load(artifact(f"aion_prediction_{mode}"), mmap_mode="r")
+    stored = tensor(predictions.aion_predictions(mode))
     models = {
         "aion_prediction": stored[galaxies],
         "floor": values[np.arange(len(values)), own],

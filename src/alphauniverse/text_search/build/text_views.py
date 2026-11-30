@@ -8,7 +8,6 @@ from pathlib import Path
 import numpy as np
 import PIL.Image
 import pyarrow as pa
-import pyarrow.parquet as pq
 from astropy.convolution import Gaussian1DKernel, convolve
 from sklearn.model_selection import train_test_split
 from tqdm import tqdm
@@ -36,6 +35,7 @@ from alphauniverse.config import (
     WEMM_DIM,
     SpectrumSurvey,
     artifact,
+    save_table,
 )
 from alphauniverse.dataset.dataset import dataset, image, predicted_image, samples
 from alphauniverse.encoding import store as encoding
@@ -164,7 +164,7 @@ def realized(
     pool: Executor,
 ) -> list[PIL.Image.Image] | list[str]:
     if kind == "aion_prediction":
-        predicted = predictions.aion_predictions(mode)[galaxies]
+        predicted = predictions.aion_prediction(mode, galaxies)
     elif kind == "sample":
         predicted = aion_predictions.sampled(rows(galaxies, mode), mode, rng)
     if mode in IMAGE_MODES:
@@ -297,13 +297,13 @@ def held_out_views(pool: Executor) -> pa.Table:
 
 
 def part_path(index: int) -> Path:
-    return artifact("text_views") / f"part-{index:05d}.parquet"
+    return artifact("text_views") / f"part-{index:05d}.arrow"
 
 
 def written(path: Path, table: Callable[[], pa.Table]) -> None:
     if not path.exists():
         hidden = path.with_name(f".{path.name}")
-        pq.write_table(table(), hidden)
+        save_table(hidden, table())
         hidden.rename(path)
 
 

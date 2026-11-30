@@ -6,6 +6,7 @@ import pyarrow as pa
 import torch
 from aion.fourm.modality_info import MODALITY_INFO
 from aion.modalities import LegacySurveyImage
+from safetensors.torch import save_file
 from tqdm import tqdm
 
 from alphauniverse.config import (
@@ -162,6 +163,6 @@ def generate_token_grams() -> None:
     try:
         for mode in TOKEN_GRAMS:
             for name, matrix in gram(mode, forms(mode)).items():
-                np.save(artifact(f"token_gram_{name}"), matrix.cpu().numpy())
+                save_file({"gram": matrix}, artifact(f"token_gram_{name}"))
     finally:
         torch.backends.cuda.matmul.fp32_precision = previous

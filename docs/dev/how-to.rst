@@ -45,15 +45,14 @@ A failed job leaves its artifacts incomplete; rerun it. Text artifacts are not k
 
 These commands write to the volume production serves from. To build into the ``dev`` Modal environment instead, which has its own app, volume and secrets, add ``--env dev`` after ``modal run``.
 
-Migrate artifacts to ``object_id`` keys
-----------------------------------------
+Convert artifacts to Arrow and safetensors
+------------------------------------------
 
-Artifacts built before the library split key rows by an integer ``galaxy`` and carry the Galaxy Zoo 10 and PROVABGS columns. ``scripts/migrate_object_ids.py`` rewrites them on a volume in place, without recomputing anything, and skips files already migrated. The served app cannot read the other format, so deploy right after migrating:
+Artifacts built before the switch from NumPy, Parquet and ``torch.save`` files are rewritten on a volume by ``scripts/convert_artifacts.py``, without recomputing anything; it skips artifacts already converted and keeps the old files, so the deployed app keeps reading them until the next deploy:
 
 .. code-block:: sh
 
-   uv run modal run --env dev scripts/migrate_object_ids.py
-   uv run modal run scripts/migrate_object_ids.py
+   uv run modal run --env dev -m scripts.convert_artifacts
 
 Preview a branch
 ----------------

@@ -1,9 +1,11 @@
 from pathlib import Path
 
 import numpy as np
+import pyarrow.dataset as ds
 import torch
+from safetensors.numpy import load_file
 
-from alphauniverse.config import WEMM_DIM, artifact
+from alphauniverse.config import WEMM_DIM, artifact, tensor
 from alphauniverse.text_search.text_search import TextQuery, text_search
 
 
@@ -13,8 +15,9 @@ def test_galaxies_rank_by_their_mean_cosine_and_each_mode_s_contribution_sums_to
     query = np.random.default_rng(0).standard_normal(WEMM_DIM).astype(np.float32)
     found = text_search(TextQuery(text="a galaxy", matches=5), lambda _: query)
 
-    modes = np.load(artifact("text_vectors")).astype(np.float64)
-    direction = query - np.load(artifact("text_query_mean"))
+    stored = ds.dataset(artifact("text_vectors"), format="arrow").to_table()
+    modes = tensor(stored.column("vectors")).astype(np.float64)
+    direction = query - load_file(artifact("text_query_mean"))["query_mean"]
     direction /= np.linalg.norm(direction)
     expected = modes.sum(axis=1) @ direction
     order = np.argsort(-expected)[:5]

@@ -1,13 +1,16 @@
 import json
 import math
+from collections.abc import Iterator
 from itertools import combinations
 from pathlib import Path
 
 import numpy as np
 import pyarrow as pa
-import pyarrow.parquet as pq
+import pyarrow.dataset as ds
 import pytest
 import torch
+from safetensors.numpy import load_file, save_file
+from safetensors.torch import save_model
 
 from alphauniverse.config import (
     ARTIFACTS,
@@ -18,9 +21,36 @@ from alphauniverse.config import (
     VIEW_TYPES,
     WEMM_DIM,
     galaxy_count,
+    save_table,
+    tensor,
+    tensor_array,
 )
+from alphauniverse.encoding import store
 from alphauniverse.predictions.build import embeddings
 from alphauniverse.text_search.build import text_regression, text_views
+
+
+@pytest.fixture
+def stored_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    for module in (text_regression, text_views, embeddings, store):
+        monkeypatch.setattr(
+            module, "artifact", lambda role: tmp_path / f"{role}.{ARTIFACTS[role]}"
+        )
+    store.source.cache_clear()
+    yield tmp_path
+    store.source.cache_clear()
+
+
+def written_joint(path: Path, joint: np.ndarray) -> None:
+    save_table(
+        path / "joint_embedding.arrow",
+        pa.table(
+            {
+                "object_id": [f"fixture-{galaxy}" for galaxy in range(len(joint))],
+                "embedding": tensor_array(joint),
+            }
+        ),
+    )
 
 
 def identity_bases(width: int) -> dict[str, torch.Tensor]:
@@ -146,7 +176,8 @@ def written_views(
     view_types = np.tile(np.arange(len(VIEW_TYPES)), 2)
     vectors = rng.standard_normal((len(view_types), WEMM_DIM))
     vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
-    pq.write_table(
+    save_table(
+        path,
         pa.table(
             {
                 "object_id": [
@@ -160,25 +191,25 @@ def written_views(
             },
             schema=TEXT_VIEWS,
         ),
-        path,
     )
 
 
 def test_training_uses_every_part_for_a_fixed_number_of_steps(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+    stored_in: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
 ) -> None:
     rng = np.random.default_rng(0)
     held = np.array([1, 5, 9])
     training = np.setdiff1d(np.arange(12), held)
     joint = rng.standard_normal((12, len(GRAM_NAMES) * 2)).astype(np.float32)
-    np.save(tmp_path / "joint_embedding.npy", joint)
-    folder = tmp_path / "text_views.parquet"
+    written_joint(stored_in, joint)
+    folder = stored_in / "text_views.arrow"
     folder.mkdir()
     owners, view_types = np.divmod(
         np.arange(len(held) * len(VIEW_TYPES)), len(VIEW_TYPES)
     )
     vectors = rng.standard_normal((len(owners), WEMM_DIM)).astype(np.float16)
-    pq.write_table(
+    save_table(
+        stored_in / "text_views_held_out.arrow",
         pa.table(
             {
                 "object_id": [f"fixture-{galaxy}" for galaxy in held[owners]],
@@ -189,14 +220,13 @@ def test_training_uses_every_part_for_a_fixed_number_of_steps(
             },
             schema=TEXT_VIEWS,
         ),
-        tmp_path / "text_views_held_out.parquet",
     )
     generated = []
 
     def generate_text_views() -> None:
         generated.append(text_regression.TEXT_VIEW_PARTS)
         for index in range(text_regression.TEXT_VIEW_PARTS):
-            written_views(folder / f"part-{index:05d}.parquet", training, rng, index)
+            written_views(folder / f"part-{index:05d}.arrow", training, rng, index)
 
     calls = []
     stepped = text_regression.stepped
@@ -205,10 +235,6 @@ def test_training_uses_every_part_for_a_fixed_number_of_steps(
         calls.append(None)
         return stepped(*args)
 
-    for module in (text_regression, text_views, embeddings):
-        monkeypatch.setattr(
-            module, "artifact", lambda role: tmp_path / f"{role}.{ARTIFACTS[role]}"
-        )
     monkeypatch.setattr(text_views, "training", lambda: training)
     monkeypatch.setattr(text_views, "generate_text_views", generate_text_views)
     monkeypatch.setattr(text_regression, "stepped", counted)
@@ -237,7 +263,7 @@ def test_training_uses_every_part_for_a_fixed_number_of_steps(
 
     printed = capsys.readouterr().out
     report = json.loads(printed[printed.find("{\n") :])
-    stored = np.load(tmp_path / "text_bases.npz")
+    stored = load_file(stored_in / "text_bases.safetensors")
     assert generated == [3]
     assert len(calls) == 3
     assert report["views"] == 3 * 2 * len(VIEW_TYPES)
@@ -246,7 +272,7 @@ def test_training_uses_every_part_for_a_fixed_number_of_steps(
 
 
 def test_a_galaxy_s_text_vectors_do_not_depend_on_its_batch(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    stored_in: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     for name, value in {
         "TEXT_RANK": 3,
@@ -255,28 +281,21 @@ def test_a_galaxy_s_text_vectors_do_not_depend_on_its_batch(
         "GALAXIES": 2,
     }.items():
         monkeypatch.setattr(text_regression, name, value)
-    for module in (text_regression, embeddings):
-        monkeypatch.setattr(
-            module, "artifact", lambda role: tmp_path / f"{role}.{ARTIFACTS[role]}"
-        )
     rng = np.random.default_rng(0)
     kinds = len(VIEW_TYPES)
     width = len(GRAM_NAMES) * 2
-    np.savez(
-        tmp_path / "text_bases.npz",
-        components=rng.standard_normal((kinds, 3, WEMM_DIM)).astype(np.float32),
-        center=rng.standard_normal((kinds, WEMM_DIM)).astype(np.float32),
-        scale=rng.uniform(0.5, 1.5, (kinds, 3)).astype(np.float32),
-        offset=rng.standard_normal(width).astype(np.float32),
-        projection=rng.standard_normal((width, 4)).astype(np.float32),
+    save_file(
+        {
+            "components": rng.standard_normal((kinds, 3, WEMM_DIM), np.float32),
+            "center": rng.standard_normal((kinds, WEMM_DIM), np.float32),
+            "scale": rng.uniform(0.5, 1.5, (kinds, 3)).astype(np.float32),
+            "offset": rng.standard_normal(width, np.float32),
+            "projection": rng.standard_normal((width, 4), np.float32),
+        },
+        stored_in / "text_bases.safetensors",
     )
-    torch.save(
-        text_regression.Regression().state_dict(), tmp_path / "text_regression.pt"
-    )
-    np.save(
-        tmp_path / "joint_embedding.npy",
-        rng.standard_normal((5, width)).astype(np.float32),
-    )
+    save_model(text_regression.Regression(), stored_in / "text_regression.safetensors")
+    written_joint(stored_in, rng.standard_normal((5, width), np.float32))
     queries = rng.standard_normal((4, WEMM_DIM)).astype(np.float32)
     monkeypatch.setattr(
         text_regression, "generic_queries", lambda: [str(index) for index in range(4)]
@@ -289,14 +308,19 @@ def test_a_galaxy_s_text_vectors_do_not_depend_on_its_batch(
 
     text_regression.generate_text_vectors()
 
-    stored = np.load(tmp_path / "text_vectors.npy")
+    stored = tensor(
+        ds.dataset(stored_in / "text_vectors.arrow", format="arrow")
+        .to_table()
+        .column("vectors")
+    )
     network, bases = text_regression.stored_regression()
-    joint = embeddings.loaded("joint_embedding", torch.float32)
+    joint = torch.from_numpy(embeddings.joint_embedding())
     alone = text_regression.predicted_vectors(network, bases, joint, torch.tensor([3]))
     assert stored.shape == (5, len(MODES), WEMM_DIM)
     np.testing.assert_allclose(stored[3], alone[0], rtol=1e-5, atol=1e-6)
     np.testing.assert_allclose(
-        np.load(tmp_path / "text_query_mean.npy"), queries.mean(axis=0)
+        load_file(stored_in / "text_query_mean.safetensors")["query_mean"],
+        queries.mean(axis=0),
     )
 
 

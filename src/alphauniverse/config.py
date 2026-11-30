@@ -225,19 +225,19 @@ SEARCH_RANK = 256
 ARTIFACTS: dict[str, str] = {
     "encoded": "arrow",
     "tokens": "arrow",
-    "text_views": "parquet",
-    "text_views_held_out": "parquet",
-    "text_bases": "npz",
-    "text_regression": "pt",
-    "text_vectors": "npy",
-    "text_query_mean": "npy",
+    "text_views": "arrow",
+    "text_views_held_out": "arrow",
+    "text_bases": "safetensors",
+    "text_regression": "safetensors",
+    "text_vectors": "arrow",
+    "text_query_mean": "safetensors",
     "probabilities": "arrow",
-    "probability_basis": "npz",
-    **{f"token_gram_{name}": "npy" for name in GRAM_NAMES},
-    **{f"token_embedding_{name}": "npz" for name in GRAM_NAMES},
-    **{f"token_search_{name}": "npz" for name in GRAM_NAMES},
-    **{f"aion_prediction_{mode}": "npy" for mode in MODES},
-    "joint_embedding": "npy",
+    "probability_basis": "safetensors",
+    **{f"token_gram_{name}": "safetensors" for name in GRAM_NAMES},
+    **{f"token_embedding_{name}": "safetensors" for name in GRAM_NAMES},
+    **{f"token_search_{name}": "arrow" for name in GRAM_NAMES},
+    **{f"aion_prediction_{mode}": "arrow" for mode in MODES},
+    "joint_embedding": "arrow",
 }
 
 PREDICTIONS = pa.schema(
@@ -316,6 +316,22 @@ def dataset_dir() -> Path:
 
 def artifact(role: str) -> Path:
     return BUILD_DIR / f"{role}.{ARTIFACTS[role]}"
+
+
+def tensor_array(values: np.ndarray) -> pa.Array:
+    found = pa.array(values.reshape(-1))
+    for size in reversed(values.shape[1:]):
+        found = pa.FixedSizeListArray.from_arrays(found, size)
+    return found
+
+
+def tensor(column: pa.ChunkedArray) -> np.ndarray:
+    return column.combine_chunks().to_tensor().to_numpy()
+
+
+def save_table(path: Path, table: pa.Table) -> None:
+    with pa.ipc.new_file(path, table.schema) as writer:
+        writer.write_table(table)
 
 
 @cache

@@ -5,9 +5,12 @@ from pathlib import Path
 from typing import NamedTuple
 
 import numpy as np
-import pyarrow.parquet as pq
+import pyarrow as pa
+import pyarrow.dataset as ds
 import torch
 import torch.nn.functional as F
+from safetensors.numpy import save_file as save_arrays
+from safetensors.torch import load_file, load_model, save_file, save_model
 from sklearn.decomposition import PCA
 from torch import nn
 from torch.optim.swa_utils import AveragedModel
@@ -32,8 +35,11 @@ from alphauniverse.config import (
     WEMM_DIM,
     artifact,
     device,
+    save_table,
+    tensor,
+    tensor_array,
 )
-from alphauniverse.encoding.store import rows
+from alphauniverse.encoding.store import rows, source
 from alphauniverse.predictions.build import embeddings
 from alphauniverse.text_search.build import text_views
 from alphauniverse.text_search.text_search import embed_queries
@@ -139,7 +145,9 @@ class Regression(nn.Module):
 
 
 def views(path: Path | list[Path]) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    table = pq.read_table(path, columns=["object_id", "view_type", "embedding"])
+    table = ds.dataset(path, format="arrow").to_table(
+        columns=["object_id", "view_type", "embedding"]
+    )
     embedding = table.column("embedding").combine_chunks().flatten().to_numpy()
     return (
         torch.tensor(rows(table.column("object_id")), device=device()).long(),
@@ -349,7 +357,7 @@ def train_text_regression() -> None:
     import wandb
 
     text_views.generate_text_views()
-    joint = embeddings.loaded("joint_embedding", torch.float32)
+    joint = torch.tensor(embeddings.joint_embedding(), device=device())
     paths = [text_views.part_path(index) for index in range(TEXT_VIEW_PARTS)]
     _, first_kinds, first_found = views(paths[:PARTS_PER_ROUND])
     bases = fitted_bases(first_kinds, first_found) | whitening(
@@ -417,22 +425,17 @@ def train_text_regression() -> None:
         found = {"views": len(owners)} | report(average.module, held, bases)
         run.summary.update(found)
         print(json.dumps(found, indent=1))
-    torch.save(average.module.state_dict(), artifact("text_regression"))
-    np.savez(
+    save_model(average.module, artifact("text_regression"))
+    save_file(
+        {name: value.contiguous() for name, value in bases.items()},
         artifact("text_bases"),
-        **{name: value.cpu().numpy() for name, value in bases.items()},
     )
 
 
 def stored_regression() -> tuple[Regression, Bases]:
-    with np.load(artifact("text_bases")) as stored:
-        bases = {
-            name: torch.from_numpy(stored[name]).to(device()) for name in stored.files
-        }
+    bases = load_file(artifact("text_bases"), device=str(device()))
     network = Regression().to(device())
-    network.load_state_dict(
-        torch.load(artifact("text_regression"), map_location=device())
-    )
+    load_model(network, artifact("text_regression"), device=str(device()))
     return network.eval(), bases
 
 
@@ -467,12 +470,18 @@ def predicted_vectors(
 
 def generate_text_vectors() -> None:
     network, bases = stored_regression()
-    joint = embeddings.loaded("joint_embedding", torch.float32)
+    stored = source("joint_embedding").to_table()
+    joint = torch.tensor(tensor(stored.column("embedding")), device=device())
     vectors = predicted_vectors(network, bases, joint, torch.arange(len(joint)))
-    np.save(artifact("text_vectors"), vectors)
-    np.save(
+    save_table(
+        artifact("text_vectors"),
+        pa.table(
+            {"object_id": stored.column("object_id"), "vectors": tensor_array(vectors)}
+        ),
+    )
+    save_arrays(
+        {"query_mean": embed_queries(generic_queries()).mean(axis=0)},
         artifact("text_query_mean"),
-        embed_queries(generic_queries()).mean(axis=0),
     )
 
 

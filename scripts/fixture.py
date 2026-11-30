@@ -9,6 +9,7 @@ import pyarrow.parquet as pq
 from aion.fourm.modality_info import MODALITY_INFO
 from aion.modalities import DESISpectrum, LegacySurveyImage
 from datasets import Dataset, Features, Sequence, Value
+from safetensors.numpy import save_file
 from scipy.special import softmax
 
 from alphauniverse import config
@@ -42,8 +43,10 @@ from alphauniverse.config import (
     artifact,
     dataset_dir,
     galaxy_count,
+    save_table,
     store_schema,
     store_writer,
+    tensor_array,
 )
 from alphauniverse.dataset.dataset import dataset
 from alphauniverse.encoding.store import object_ids, observed, source, tokens
@@ -266,7 +269,15 @@ def _aion_predictions(rng: np.random.Generator, galaxies: int) -> dict[str, np.n
     for mode, (_, count, _) in TABLE_MODES.items():
         made[mode] = rng.lognormal(size=(galaxies, count))
     for mode, values in made.items():
-        np.save(artifact(f"aion_prediction_{mode}"), values.astype(np.float32))
+        save_table(
+            artifact(f"aion_prediction_{mode}"),
+            pa.table(
+                {
+                    "object_id": identifiers(galaxies),
+                    "prediction": tensor_array(values.astype(np.float32)),
+                }
+            ),
+        )
     return made
 
 
@@ -368,7 +379,8 @@ def _text_views(rng: np.random.Generator, galaxies: int) -> None:
     vectors = rng.standard_normal((galaxies, WEMM_DIM))
     vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
     artifact("text_views").mkdir()
-    pq.write_table(
+    save_table(
+        artifact("text_views") / "part-00000.arrow",
         pa.table(
             {
                 "object_id": identifiers(galaxies),
@@ -379,17 +391,20 @@ def _text_views(rng: np.random.Generator, galaxies: int) -> None:
             },
             schema=TEXT_VIEWS,
         ),
-        artifact("text_views") / "part-00000.parquet",
     )
 
 
 def _text_vectors(rng: np.random.Generator, galaxies: int) -> None:
-    np.save(
+    vectors = rng.standard_normal((galaxies, len(MODES), WEMM_DIM), np.float32) / 64
+    save_table(
         artifact("text_vectors"),
-        rng.standard_normal((galaxies, len(MODES), WEMM_DIM)).astype(np.float32) / 64,
+        pa.table(
+            {"object_id": identifiers(galaxies), "vectors": tensor_array(vectors)}
+        ),
     )
-    np.save(
-        artifact("text_query_mean"), rng.standard_normal(WEMM_DIM).astype(np.float32)
+    save_file(
+        {"query_mean": rng.standard_normal(WEMM_DIM, np.float32)},
+        artifact("text_query_mean"),
     )
 
 
@@ -420,12 +435,18 @@ def _properties(rng: np.random.Generator, galaxies: int) -> pa.Table:
 
 def _token_embeddings(rng: np.random.Generator, galaxies: int) -> None:
     for name in GRAM_NAMES:
-        np.savez(
+        save_file(
+            {
+                "queries": rng.standard_normal(
+                    (galaxies, TOKEN_EMBEDDING_RANK), np.float32
+                ),
+                "galleries": rng.standard_normal(
+                    (galaxies, TOKEN_EMBEDDING_RANK), np.float32
+                ),
+                "offsets": rng.standard_normal(galaxies, np.float32),
+                "singular_values": -np.sort(-rng.random(galaxies)),
+            },
             artifact(f"token_embedding_{name}"),
-            queries=rng.standard_normal((galaxies, TOKEN_EMBEDDING_RANK), np.float32),
-            galleries=rng.standard_normal((galaxies, TOKEN_EMBEDDING_RANK), np.float32),
-            offsets=rng.standard_normal(galaxies, np.float32),
-            singular_values=np.sort(rng.random(galaxies))[::-1],
         )
 
 
@@ -451,6 +472,7 @@ def forget() -> None:
 
 
 def build(galaxies: int) -> Path:
+    forget()
     target = config.BUILD_DIR
     shutil.rmtree(target, ignore_errors=True)
     target.mkdir(parents=True)

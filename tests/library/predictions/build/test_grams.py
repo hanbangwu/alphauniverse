@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 import torch
 from aion.modalities import LegacySurveyImage
+from safetensors.numpy import load_file
 
 from alphauniverse.config import TOKEN_GRAMS, WIDTHS, TokenMode, artifact
 from alphauniverse.predictions import store as predictions
@@ -49,7 +50,7 @@ def test_each_stored_gram_holds_every_galaxy_s_row_across_tiles(
         everyone = forms.dense(slice(None))
         for name, expected in zip(names, grams.scores(everyone, everyone, forms)):
             np.testing.assert_allclose(
-                np.load(artifact(f"token_gram_{name}")),
+                load_file(artifact(f"token_gram_{name}"))["gram"],
                 expected,
                 rtol=1e-6,
                 err_msg=name,

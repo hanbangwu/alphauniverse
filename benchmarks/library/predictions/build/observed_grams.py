@@ -14,6 +14,7 @@ from alphauniverse.config import (
     TABLE_MODES,
     TOKEN_GRAMS,
     device,
+    tensor,
 )
 from alphauniverse.predictions import store as predictions
 from alphauniverse.predictions.build import aion_predictions, embeddings, observations
@@ -201,7 +202,9 @@ def aion_prediction_grams(
 
 
 def grams(mode: str) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]:
-    queries = embeddings.loaded(f"aion_prediction_{mode}", torch.float32).flatten(1)
+    queries = torch.tensor(
+        tensor(predictions.aion_predictions(mode)), device=device()
+    ).flatten(1)
     reference = queries.median(dim=0).values
     galaxies = observations.observed(mode)
     weighted, information, squares = gathered(mode, galaxies)

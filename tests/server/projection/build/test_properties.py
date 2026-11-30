@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import numpy as np
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from aion.fourm.modality_info import MODALITY_INFO
@@ -13,8 +14,12 @@ from alphauniverse.config import (
     REDSHIFT_COLUMNS,
     TOKEN_SURVEYS,
     artifact,
+    save_table,
+    tensor_array,
 )
+from alphauniverse.encoding.store import object_ids
 from alphauniverse.predictions.build import aion_predictions, observations
+from scripts.fixture import forget
 from server.config import CENTRAL, PROBED, PROPERTIES, server_artifact
 from server.projection.build import properties
 
@@ -104,9 +109,16 @@ def test_properties_hold_each_measured_value_and_a_prediction_for_every_galaxy(
         )[None]
     }
     monkeypatch.setattr(aion_predictions, "bin_values", bins.get)
-    np.save(
-        artifact("joint_embedding"), rng.normal(size=(galaxies, 4)).astype(np.float32)
+    save_table(
+        artifact("joint_embedding"),
+        pa.table(
+            {
+                "object_id": object_ids(),
+                "embedding": tensor_array(rng.normal(size=(galaxies, 4))),
+            }
+        ),
     )
+    forget()
 
     properties.generate_properties()
 

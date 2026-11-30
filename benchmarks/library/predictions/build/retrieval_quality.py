@@ -11,6 +11,7 @@ import torch
 from aion.fourm.modality_info import MODALITY_INFO
 from tqdm import tqdm
 
+from alphauniverse import config
 from alphauniverse.config import (
     DATASET_REVISION,
     GRAM_NAMES,
@@ -28,9 +29,9 @@ from alphauniverse.encoding import store as encoding
 from alphauniverse.encoding.build import encode
 from alphauniverse.encoding.store import tokens
 from alphauniverse.predictions import store as predictions
-from alphauniverse.predictions.build import aion_predictions, embeddings, grams
+from alphauniverse.predictions.build import aion_predictions, grams
 from alphauniverse.predictions.build import predictions as predictions_module
-from benchmarks.artifacts import any_artifact, benchmark_artifact
+from benchmarks.artifacts import arrays, benchmark_artifact, gram_rows
 from benchmarks.common import COMBINED, environment, git, memory, standardized
 from benchmarks.library.predictions.build import observed_grams
 from modal_app import CACHE_PATH, build_image, cache_volume
@@ -86,8 +87,7 @@ def reverse_rows(
     sources = torch.from_numpy(galaxies).to(device())
     found = {}
     for name, matrix in pairs.items():
-        stored = np.load(any_artifact(f"{role}_gram_{name}"), mmap_mode="r")
-        row = torch.from_numpy(stored[galaxies]).to(device())
+        row = torch.from_numpy(gram_rows(f"{role}_gram_{name}", galaxies)).to(device())
         row[torch.arange(len(galaxies), device=device()), sources] = matrix.diagonal()
         found[name] = row
     return found
@@ -227,9 +227,9 @@ def aion_prediction_rows(
         }
     found = {test: {"exact": {}, "reverse": {}} for test in tests}
     for mode in TOKEN_GRAMS:
-        everyone = embeddings.loaded(f"aion_prediction_{mode}", torch.float32).flatten(
-            1
-        )
+        everyone = torch.tensor(
+            config.tensor(predictions.aion_predictions(mode)), device=device()
+        ).flatten(1)
         for test in tests:
             queries = torch.from_numpy(decoded[test][mode]).to(device()).flatten(1)
             stored = everyone[torch.from_numpy(galaxies[test]).to(device())]
@@ -258,11 +258,11 @@ def aion_prediction_scores(
 def embedded(role: str) -> dict[str, dict[str, torch.Tensor]]:
     found = {}
     for name in GRAM_NAMES:
-        with np.load(any_artifact(f"{role}_{name}")) as stored:
-            found[name] = {
-                part: torch.from_numpy(stored[part]).to(device())
-                for part in ("galleries", "offsets", "singular_values")
-            }
+        stored = arrays(f"{role}_{name}")
+        found[name] = {
+            part: torch.from_numpy(stored[part]).to(device())
+            for part in ("galleries", "offsets", "singular_values")
+        }
     return found
 
 

@@ -4,16 +4,17 @@ from functools import cache
 import numpy as np
 import torch
 
-from alphauniverse.config import MODES, artifact
+from alphauniverse.config import MODES, tensor
+from alphauniverse.encoding.store import source
 
 
 @cache
 def stored(name: str) -> dict[str, torch.Tensor]:
-    with np.load(artifact(f"token_search_{name}")) as found:
-        return {
-            part: torch.from_numpy(found[part])
-            for part in ("queries", "galleries", "offsets")
-        }
+    found = source(f"token_search_{name}").to_table()
+    return {
+        part: torch.tensor(tensor(found.column(part)))
+        for part in ("queries", "galleries", "offsets")
+    }
 
 
 def scores(queries: torch.Tensor, found: dict[str, torch.Tensor]) -> torch.Tensor:

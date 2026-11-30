@@ -9,8 +9,17 @@ import pyarrow.compute as pc
 import pyarrow.dataset as ds
 import pyarrow.parquet as pq
 from modal.volume import FileEntryType
+from safetensors import safe_open
+from safetensors.numpy import load_file, save_file
 
-from alphauniverse.config import ARTIFACTS, BUILD_DIR, OBJECT_ID, SEED, artifact
+from alphauniverse.config import (
+    ARTIFACTS,
+    BUILD_DIR,
+    OBJECT_ID,
+    SEED,
+    artifact,
+    save_table,
+)
 from alphauniverse.dataset.dataset import dataset
 from modal_app import CACHE_PATH, build_image, cache_volume
 from server.config import SERVER_ARTIFACTS, server_artifact
@@ -31,23 +40,22 @@ image = build_image.add_local_python_source("modal_app")
 
 
 def table(source: Path, kind: str, kept_ids: pa.Array, target: Path) -> None:
-    found = ds.dataset(source, format=kind)
-    kept = found.to_table(filter=pc.field("object_id").isin(kept_ids))
-    if kind == "arrow":
-        with pa.ipc.new_file(target, found.schema) as writer:
-            writer.write_table(kept)
-    elif source.is_dir():
+    kept = ds.dataset(source, format=kind).to_table(
+        filter=pc.field("object_id").isin(kept_ids)
+    )
+    if source.is_dir():
         target.mkdir()
-        pq.write_table(kept, target / "part-00000.parquet")
+        target = target / f"part-00000.{kind}"
+    if kind == "arrow":
+        save_table(target, kept)
     else:
         pq.write_table(kept, target)
 
 
-def matrix(role: str, source: Path, rows: np.ndarray) -> np.ndarray:
-    found = np.load(source, mmap_mode="r")
-    if role.startswith("token_gram_"):
-        return found[np.ix_(rows, rows)]
-    return found[rows]
+def gram(source: Path, rows: np.ndarray) -> np.ndarray:
+    with safe_open(source, framework="np") as found:
+        stored = found.get_slice("gram")
+        return np.stack([stored[row : row + 1][0, rows] for row in rows.tolist()])
 
 
 @app.function(image=image, timeout=60 * 60, volumes={CACHE_PATH: cache_volume})
@@ -70,17 +78,16 @@ def cut(galaxies: int) -> None:
             shutil.copy(source, written)
         elif kind in ("arrow", "parquet"):
             table(source, kind, kept_ids, written)
-        elif kind == "npy":
-            np.save(written, matrix(role, source, rows))
+        elif role.startswith("token_gram_"):
+            save_file({"gram": gram(source, rows)}, written)
         else:
-            with np.load(source) as found:
-                np.savez(
-                    written,
-                    **{
-                        part: values if part in SHARED_PARTS else values[rows]
-                        for part, values in found.items()
-                    },
-                )
+            save_file(
+                {
+                    part: values if part in SHARED_PARTS else values[rows]
+                    for part, values in load_file(source).items()
+                },
+                written,
+            )
     cache_volume.commit()
 
 

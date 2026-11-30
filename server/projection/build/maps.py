@@ -4,9 +4,9 @@ import torch
 from tqdm import tqdm
 from umap import UMAP
 
-from alphauniverse.config import MODES, SEED, artifact
+from alphauniverse.config import MODES, SEED
 from alphauniverse.encoding.store import object_ids
-from alphauniverse.predictions.build.embeddings import BATCH
+from alphauniverse.predictions.build.embeddings import BATCH, joint_embedding
 from alphauniverse.predictions.whole_mode import contributions, whole_mode_totals
 from server.config import MAPS, points, server_artifact
 
@@ -41,7 +41,7 @@ def placed(
 
 
 def generate_maps() -> None:
-    features = np.load(artifact("joint_embedding"))
+    features = joint_embedding()
     for name, anywhere in MAPS.items():
         pq.write_table(
             points(

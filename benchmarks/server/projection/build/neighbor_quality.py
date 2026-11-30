@@ -18,11 +18,11 @@ from alphauniverse.config import (
     REDSHIFT,
     SEARCH_RANK,
     SEED,
-    artifact,
     galaxy_count,
 )
 from alphauniverse.predictions import whole_mode
 from alphauniverse.predictions.build import embeddings
+from benchmarks.artifacts import arrays
 from benchmarks.common import COMBINED, environment, git, memory, standardized
 from benchmarks.server.projection.build import projection_quality
 from modal_app import CACHE_PATH, build_image, cache_volume
@@ -54,13 +54,11 @@ def principal(matrix: np.ndarray) -> np.ndarray:
 def vectors(role: str) -> dict[str, dict[str, torch.Tensor]]:
     found = {}
     for name in GRAM_NAMES:
-        with np.load(artifact(f"{role}_embedding_{name}")) as stored:
-            found[name] = {
-                part: torch.from_numpy(
-                    np.ascontiguousarray(stored[part][:, :SEARCH_RANK])
-                )
-                for part in ("queries", "galleries")
-            } | {"offsets": torch.from_numpy(stored["offsets"])}
+        stored = arrays(f"{role}_embedding_{name}")
+        found[name] = {
+            part: torch.from_numpy(np.ascontiguousarray(stored[part][:, :SEARCH_RANK]))
+            for part in ("queries", "galleries")
+        } | {"offsets": torch.from_numpy(stored["offsets"])}
     return found
 
 
@@ -208,7 +206,7 @@ def maps(
 )
 def measure() -> dict[str, Any]:
     families = {role: vectors(role) for role in ROLES}
-    token = np.load(artifact("joint_embedding"))
+    token = embeddings.joint_embedding()
     reduced = principal(token)
     joints = {
         "token": {"joint": torch.from_numpy(token)}

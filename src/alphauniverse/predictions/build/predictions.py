@@ -7,6 +7,7 @@ import pyarrow as pa
 import torch
 from aion.fourm.modality_info import MODALITY_INFO
 from aion.modalities import DESISpectrum, LegacySurveyImage
+from safetensors.numpy import save_file
 from tqdm import tqdm
 
 from alphauniverse.config import (
@@ -99,13 +100,13 @@ def prediction_batch(records: list[dict[str, np.ndarray]]) -> pa.RecordBatch:
 
 
 def save_prediction_basis(fitted: dict[str, tuple[np.ndarray, np.ndarray]]) -> None:
-    np.savez(
-        artifact("probability_basis"),
-        **{
-            f"{survey}_{name}": value
+    save_file(
+        {
+            f"{survey}_{name}": np.ascontiguousarray(value)
             for survey, pair in fitted.items()
             for name, value in zip(("mean", "directions"), pair, strict=True)
         },
+        artifact("probability_basis"),
     )
 
 

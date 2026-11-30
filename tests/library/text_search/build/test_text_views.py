@@ -3,7 +3,7 @@ from pathlib import Path
 
 import numpy as np
 import PIL.Image
-import pyarrow.parquet as pq
+import pyarrow.dataset as ds
 import pytest
 from aion.fourm.modality_info import MODALITY_INFO
 from datasets import Dataset
@@ -111,13 +111,13 @@ def test_text_views_resume_without_redrawing_the_parts_already_written(
     monkeypatch.setattr(text_views, "TEXT_VIEW_PARTS", 2)
 
     text_views.generate_text_views()
-    written = pq.read_table(folder)
-    (folder / "part-00001.parquet").unlink()
+    written = ds.dataset(folder, format="arrow").to_table()
+    (folder / "part-00001.arrow").unlink()
     rendered.clear()
     text_views.generate_text_views()
 
     assert sum(rendered) == 6
-    assert pq.read_table(folder).equals(written)
+    assert ds.dataset(folder, format="arrow").to_table().equals(written)
     assert not np.isin(rows(written.column("object_id")), text_views.held_out()).any()
 
 
@@ -128,7 +128,7 @@ def test_held_out_views_are_every_view_type_each_chosen_held_out_galaxy_has(
 
     text_views.generate_text_views()
 
-    found = pq.read_table(tmp_path / "text_views_held_out")
+    found = ds.dataset(tmp_path / "text_views_held_out", format="arrow").to_table()
     owners = rows(found.column("object_id"))
     galaxies = np.unique(owners)
     available = text_views.weights(galaxies) > 0

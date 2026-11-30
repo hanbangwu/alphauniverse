@@ -20,6 +20,7 @@ dependencies = [
     "polymathic-aion[torch]>=0.0.2",
     "pyarrow>=16.0.0",
     "pydantic>=2.7.4",
+    "safetensors>=0.8.0",
     "tokenizers>=0.15.2",
     "torch>=2.7.0",
 ]

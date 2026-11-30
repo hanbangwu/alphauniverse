@@ -3,6 +3,8 @@ from pathlib import Path
 import numpy as np
 import pyarrow as pa
 import torch
+from safetensors import safe_open
+from safetensors.numpy import load_file
 
 from alphauniverse import config
 from alphauniverse.config import (
@@ -37,6 +39,23 @@ def benchmark_artifact(role: str) -> Path:
 
 def any_artifact(role: str) -> Path:
     return benchmark_artifact(role) if role in BENCHMARK_ARTIFACTS else artifact(role)
+
+
+def arrays(role: str) -> dict[str, np.ndarray]:
+    path = any_artifact(role)
+    if path.suffix == ".npz":
+        with np.load(path) as stored:
+            return dict(stored)
+    return load_file(path)
+
+
+def gram_rows(role: str, galaxies: np.ndarray) -> np.ndarray:
+    path = any_artifact(role)
+    if path.suffix == ".npy":
+        return np.load(path, mmap_mode="r")[galaxies]
+    with safe_open(path, framework="np") as found:
+        stored = found.get_slice("gram")
+        return np.stack([stored[row : row + 1][0] for row in galaxies.tolist()])
 
 
 def missing(roles: list[str]) -> bool:

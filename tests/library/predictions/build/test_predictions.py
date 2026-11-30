@@ -7,6 +7,7 @@ import pytest
 import torch
 from aion.fourm.modality_info import MODALITY_INFO
 from aion.modalities import DESISpectrum, LegacySurveyImage
+from safetensors.numpy import load_file
 
 from alphauniverse import config
 from alphauniverse.config import (
@@ -37,8 +38,7 @@ def store(
         table = pa.ipc.open_file(
             pa.memory_map(str(artifact("probabilities")))
         ).read_all()
-        with np.load(artifact("probability_basis")) as basis:
-            return table, dict(basis)
+        return table, load_file(artifact("probability_basis"))
 
 
 @pytest.fixture(scope="module")

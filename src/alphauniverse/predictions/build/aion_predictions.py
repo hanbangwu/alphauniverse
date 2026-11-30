@@ -1,3 +1,4 @@
+from contextlib import ExitStack
 from functools import cache
 
 import numpy as np
@@ -12,7 +13,6 @@ from aion.modalities import (
     SDSSSpectrum,
     Z,
 )
-from numpy.lib.format import open_memmap
 from tqdm import tqdm
 
 from alphauniverse.config import (
@@ -28,6 +28,7 @@ from alphauniverse.config import (
     ImageSurvey,
     artifact,
     device,
+    tensor_array,
 )
 from alphauniverse.encoding.build import encode
 from alphauniverse.predictions import store as predictions
@@ -216,18 +217,22 @@ def aion_predictions(rows: pa.RecordBatch) -> dict[str, np.ndarray]:
 
 def generate_aion_predictions() -> None:
     torch.backends.cudnn.conv.fp32_precision = "ieee"
-    count = predictions.predictions().num_rows
-    stored, start = {}, 0
-    for rows in tqdm(predictions.predictions().to_batches(), desc="aion_predictions"):
-        for mode, found in aion_predictions(rows).items():
-            if mode not in stored:
-                stored[mode] = open_memmap(
-                    artifact(f"aion_prediction_{mode}"),
-                    mode="w+",
-                    dtype=np.float32,
-                    shape=(count, *found.shape[1:]),
+    with ExitStack() as stack:
+        writers = {}
+        for rows in tqdm(
+            predictions.predictions().to_batches(), desc="aion_predictions"
+        ):
+            for mode, found in aion_predictions(rows).items():
+                batch = pa.record_batch(
+                    {
+                        "object_id": rows.column("object_id"),
+                        "prediction": tensor_array(found.astype(np.float32)),
+                    }
                 )
-            stored[mode][start : start + rows.num_rows] = found
-        start += rows.num_rows
-    for found in stored.values():
-        found.flush()
+                if mode not in writers:
+                    writers[mode] = stack.enter_context(
+                        pa.ipc.new_file(
+                            artifact(f"aion_prediction_{mode}"), batch.schema
+                        )
+                    )
+                writers[mode].write_batch(batch)

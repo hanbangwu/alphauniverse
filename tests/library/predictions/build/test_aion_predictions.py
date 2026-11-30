@@ -17,12 +17,12 @@ from alphauniverse.config import (
     MODES,
     REDSHIFT,
     SPECTRUM_MODES,
-    artifact,
     device,
 )
 from alphauniverse.predictions import store as predictions
 from alphauniverse.predictions.build import aion_predictions
 from alphauniverse.predictions.build import predictions as predictions_module
+from scripts.fixture import forget
 
 GALAXY = 7
 
@@ -140,10 +140,13 @@ def test_each_stored_aion_prediction_is_its_galaxy_s_in_every_mode(
     fp32_precision(torch.backends.cudnn.conv, "ieee")
 
     aion_predictions.generate_aion_predictions()
+    forget()
 
     expected = aion_predictions.aion_predictions(predictions.row(GALAXY))
     for mode, found in expected.items():
-        stored = np.load(artifact(f"aion_prediction_{mode}"))
+        stored = predictions.aion_prediction(
+            mode, np.arange(predictions.predictions().num_rows)
+        )
         assert len(stored) == predictions.predictions().num_rows
         assert np.isfinite(stored).all(), mode
         np.testing.assert_allclose(
@@ -236,5 +239,5 @@ def test_a_sample_has_the_shape_of_the_mode_s_aion_prediction(
         found = aion_predictions.sampled(rows, mode, np.random.default_rng(0))
 
         assert (
-            found.shape == predictions.aion_predictions(mode)[GALAXY : GALAXY + 2].shape
+            found.shape == predictions.aion_prediction(mode, [GALAXY, GALAXY + 1]).shape
         ), mode

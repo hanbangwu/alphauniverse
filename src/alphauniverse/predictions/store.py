@@ -4,6 +4,8 @@ import numpy as np
 import pyarrow as pa
 from aion.fourm.modality_info import MODALITY_INFO
 from aion.modalities import DESISpectrum, LegacySurveyImage
+from numpy.typing import ArrayLike
+from safetensors.numpy import load_file
 
 from alphauniverse.config import (
     KEPT,
@@ -12,7 +14,9 @@ from alphauniverse.config import (
     TABLE_MODES,
     TOP_CODES,
     artifact,
+    tensor,
 )
+from alphauniverse.encoding.store import source
 
 
 @cache
@@ -22,11 +26,11 @@ def predictions() -> pa.Table:
 
 @cache
 def prediction_basis() -> dict[str, tuple[np.ndarray, np.ndarray]]:
-    with np.load(artifact("probability_basis")) as stored:
-        return {
-            survey: (stored[f"{survey}_mean"], stored[f"{survey}_directions"])
-            for survey in SPECTRUM_MODES.values()
-        }
+    stored = load_file(artifact("probability_basis"))
+    return {
+        survey: (stored[f"{survey}_mean"], stored[f"{survey}_directions"])
+        for survey in SPECTRUM_MODES.values()
+    }
 
 
 @cache
@@ -115,5 +119,9 @@ def distributions(mode: str, form: np.ndarray) -> np.ndarray:
 
 
 @cache
-def aion_predictions(mode: str) -> np.ndarray:
-    return np.load(artifact(f"aion_prediction_{mode}"), mmap_mode="r")
+def aion_predictions(mode: str) -> pa.ChunkedArray:
+    return source(f"aion_prediction_{mode}").to_table().column("prediction")
+
+
+def aion_prediction(mode: str, galaxies: ArrayLike) -> np.ndarray:
+    return tensor(aion_predictions(mode).take(galaxies))
