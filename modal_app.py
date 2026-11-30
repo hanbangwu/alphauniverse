@@ -38,6 +38,22 @@ build_image = (
 
 @app.function(
     image=build_image,
+    gpu="L4",
+    cpu=8,
+    memory=(32 * 1024, 128 * 1024),
+    timeout=24 * 60 * 60,
+    volumes={CACHE_PATH: cache_volume},
+    secrets=[modal.Secret.from_name("wandb-secret")],
+)
+def generate_library_artifacts() -> None:
+    from alphauniverse.build import build
+
+    build()
+    cache_volume.commit()
+
+
+@app.function(
+    image=build_image,
     cpu=4,
     memory=(8 * 1024, 32 * 1024),
     timeout=60 * 60,

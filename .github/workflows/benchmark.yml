@@ -1,5 +1,4 @@
 name: Benchmark
-run-name: ${{ inputs.script }} on ${{ github.ref_name }}
 on:
   workflow_dispatch:
     inputs:

@@ -31,6 +31,12 @@ The library builds the artifacts search reads, in order, on the machine it runs 
 
    uv run --extra build python -c "from alphauniverse.build import build; build()"
 
+On Modal, ``generate_library_artifacts`` runs the same build on an H100 into the volume, for up to 24 hours. The Build workflow starts it detached from the branch it runs on, into the ``main`` environment from ``main`` and into ``dev`` from any other branch, and returns once it has started:
+
+.. code-block:: sh
+
+   gh workflow run build.yml --ref <branch>
+
 The server's map artifacts are then built on Modal, from the library's artifacts on the volume, into ``ALPHAUNIVERSE_SERVER_DIR`` (``ALPHAUNIVERSE_DATA_DIR`` by default); see :doc:`reference` for what each writes:
 
 .. code-block:: sh
