@@ -6,7 +6,6 @@ from alphauniverse.predictions.build.embeddings import (
 )
 from alphauniverse.predictions.build.grams import generate_token_grams
 from alphauniverse.predictions.build.predictions import generate_predictions
-from alphauniverse.text_search.build.alignment import generate_pairs
 from alphauniverse.text_search.build.text_regression import (
     generate_text_vectors,
     train_text_regression,
@@ -19,7 +18,6 @@ STEPS = (
     generate_token_embeddings,
     generate_joint_embedding,
     generate_aion_predictions,
-    generate_pairs,
     train_text_regression,
     generate_text_vectors,
 )

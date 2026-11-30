@@ -31,7 +31,7 @@ The library builds the artifacts search reads, in order, on the machine it runs 
 
    uv run --extra build python -c "from alphauniverse.build import build; build()"
 
-The server's map artifacts are then built on Modal, from the library's artifacts on the volume; see :doc:`reference` for what each writes:
+The server's map artifacts are then built on Modal, from the library's artifacts on the volume, into ``ALPHAUNIVERSE_SERVER_DIR`` (``ALPHAUNIVERSE_DATA_DIR`` by default); see :doc:`reference` for what each writes:
 
 .. code-block:: sh
 
@@ -39,13 +39,9 @@ The server's map artifacts are then built on Modal, from the library's artifacts
    uv run modal run modal_app.py::generate_maps
    uv run modal run modal_app.py::generate_projections
 
-``benchmarks.library.predictions.build.observed_grams`` builds the observed Grams and AION prediction embeddings that two library benchmarks read:
+Each benchmark first builds the files only benchmarks read that the volume lacks; delete them to rebuild.
 
-.. code-block:: sh
-
-   uv run modal run -m benchmarks.library.predictions.build.observed_grams
-
-A failed job leaves its artifacts incomplete; rerun it. Text artifacts are not keyed by text model: after changing ``WEMM``, move ``text_views``, ``text_views_held_out``, ``text_regression``, ``text_bases``, ``text_vectors`` and ``text_query_mean`` aside before rerunning ``generate_text_views``, ``train_text_regression`` and ``generate_text_vectors``, or new views are mixed with old ones, and rerun ``generate_pairs``, whose ``pairs_image`` and ``pairs_spectrum`` hold the text model's embeddings that ``text_search_quality`` scores queries against.
+A failed job leaves its artifacts incomplete; rerun it. Text artifacts are not keyed by text model: after changing ``WEMM``, move ``text_views``, ``text_views_held_out``, ``text_regression``, ``text_bases``, ``text_vectors`` and ``text_query_mean`` aside before rerunning ``generate_text_views``, ``train_text_regression`` and ``generate_text_vectors``, or new views are mixed with old ones, and delete ``pairs_image`` and ``pairs_spectrum``, which hold the text model's embeddings that ``text_search_quality`` scores queries against and rebuilds.
 
 These commands write to the volume production serves from. To build into the ``dev`` Modal environment instead, which has its own app, volume and secrets, add ``--env dev`` after ``modal run``.
 

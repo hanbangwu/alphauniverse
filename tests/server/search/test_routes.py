@@ -8,13 +8,9 @@ from aion.modalities import DESISpectrum, LegacySurveyImage
 from astropy.table import Table
 from fastapi.testclient import TestClient
 
-from alphauniverse.config import (
-    N_TABLE_VALUES,
-    REDSHIFT,
-    REDSHIFT_TABLE_VALUE,
-    artifact,
-)
+from alphauniverse.config import N_TABLE_VALUES, REDSHIFT, artifact
 from alphauniverse.search import pql
+from server.config import REDSHIFT_TABLE_VALUE
 
 ARROW = "application/vnd.apache.arrow.stream"
 

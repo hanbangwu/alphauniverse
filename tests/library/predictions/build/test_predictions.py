@@ -165,7 +165,7 @@ def test_one_batched_decode_matches_decoding_each_block_of_slots_alone(
 ) -> None:
     aion = encode_module.model()
     row = predictions_module.source("tokens").head(1).to_pylist()[0]
-    encoded, _, encoder_mask, _ = encode_module.context(predictions_module.inputs(row))
+    encoded, encoder_mask, _ = encode_module.context(predictions_module.inputs(row))
 
     batched = predictions_module.decode(
         encoded, encoder_mask, predictions_module.TARGETS

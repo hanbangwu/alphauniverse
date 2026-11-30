@@ -11,18 +11,14 @@ from scipy.stats import bootstrap
 
 from alphauniverse.config import (
     DATASET_REVISION,
+    HSC_TABLE_COLUMNS,
+    LS_TABLE_COLUMNS,
     REDSHIFT,
     SPECTRUM_MODES,
     TOKEN_SURVEYS,
 )
 from alphauniverse.encoding import store as encoding
-from alphauniverse.encoding.store import (
-    FIRST_HSC_TABLE_VALUE,
-    FIRST_LS_TABLE_VALUE,
-    N_HSC_TABLE_VALUES,
-    N_LS_TABLE_VALUES,
-    source,
-)
+from alphauniverse.encoding.store import source
 from alphauniverse.predictions import store as predictions
 from alphauniverse.search import pql
 from benchmarks.common import (
@@ -49,6 +45,15 @@ FLIPS = 20
 NEAR = 0.01
 
 
+def all_scores(query: pql.Query) -> np.ndarray:
+    selected = pql.selection(query)
+    return pql.combine(
+        pql.mode_totals(
+            query.galaxy, selected, pql.positional_slots(selected, query.anywhere)
+        )
+    )
+
+
 def selections(galaxy: int, rng: np.random.Generator) -> dict[str, pql.Query]:
     observed = observed_spectrum_tokens(wavelength(galaxy)).tolist()
     start = int(rng.integers(max(len(observed) - WINDOW, 0) + 1))
@@ -61,15 +66,15 @@ def selections(galaxy: int, rng: np.random.Generator) -> dict[str, pql.Query]:
             galaxy=galaxy,
             table_values=tuple(
                 (
-                    FIRST_LS_TABLE_VALUE
-                    + rng.choice(N_LS_TABLE_VALUES, TABLE_VALUES, replace=False)
+                    pql.TABLE_SLOTS.index(("ls_table", 0))
+                    + rng.choice(len(LS_TABLE_COLUMNS), TABLE_VALUES, replace=False)
                 ).tolist()
             ),
         ),
     }
     if encoding.observed("hsc")[galaxy]:
-        chosen = FIRST_HSC_TABLE_VALUE + rng.choice(
-            N_HSC_TABLE_VALUES, TABLE_VALUES, replace=False
+        chosen = pql.TABLE_SLOTS.index(("hsc_table", 0)) + rng.choice(
+            len(HSC_TABLE_COLUMNS), TABLE_VALUES, replace=False
         )
         kinds["hsc_table"] = pql.Query(
             galaxy=galaxy, table_values=tuple(chosen.tolist())
@@ -85,7 +90,7 @@ def hidden(galaxies: np.ndarray) -> pa.RecordBatch:
     records = []
     for row in table.take(galaxies).to_pylist():
         row |= dict.fromkeys((*SPECTRUM_MODES.values(), REDSHIFT))
-        encoded, _, mask, _ = encode.context(predictions_module.inputs(row))
+        encoded, mask, _ = encode.context(predictions_module.inputs(row))
         predicted = predictions_module.decode(encoded, mask, predictions_module.TARGETS)
         records.append(
             predictions_module.record(
@@ -160,14 +165,15 @@ def benchmark_search_quality(sample: int) -> dict[str, Any]:
         )
         for kind, query in selections(galaxy, rng).items():
             values = measured[kind]
-            scores = pql.scores(query)
+            scores = all_scores(query)
             order = np.argsort(-scores, kind="stable")
             order = order[(order != galaxy) & known[order]]
             values["redshift"].append(offset(redshift, order[:TOP], galaxy))
             if not (query.desi_spectrum or query.sdss_spectrum):
                 continue
 
-            selected, forms = pql.selected_forms(query)
+            selected = pql.selection(query)
+            forms = pql.query_forms(predictions.row(query.galaxy), selected)
             unseen = next(iter(pql.sums(hidden_rows, selected, forms).values()))
             values["identity"].append(
                 float((np.delete(scores, galaxy) > unseen[position]).sum() < TOP)

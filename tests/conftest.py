@@ -16,9 +16,12 @@ def galaxies() -> int:
 def tree() -> Iterator[Path]:
     from alphauniverse import config
     from scripts.fixture import GALAXIES, build
+    from server import config as server_config
 
+    fixtures = Path(__file__).parent.parent / ".fixtures"
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(config, "BUILD_DIR", Path(__file__).parent.parent / ".fixtures")
+        patch.setattr(config, "BUILD_DIR", fixtures)
+        patch.setattr(server_config, "SERVER_DIR", fixtures)
         yield build(GALAXIES)
 
 

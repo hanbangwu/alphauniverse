@@ -26,6 +26,7 @@ from alphauniverse.predictions.build import embeddings
 from benchmarks.common import COMBINED, environment, git, memory, standardized
 from benchmarks.server.projection.build import projection_quality
 from modal_app import CACHE_PATH, build_image, cache_volume
+from server.config import server_artifact
 from server.projection.build.maps import placed
 from server.projection.build.parametric_umap import scan
 
@@ -77,9 +78,7 @@ def searched(
 ) -> torch.Tensor:
     return sum(
         standardized(
-            whole_mode.scores(
-                blocks[name]["queries"][queries], blocks[name], SEARCH_RANK
-            ).double()
+            whole_mode.scores(blocks[name]["queries"][queries], blocks[name]).double()
         )
         for name in names
     )
@@ -176,7 +175,7 @@ def maps(
         .fit(aion)
         .kneighbors(return_distance=False)
     )
-    stored = pq.read_table(artifact("mean_points"), columns=["x", "y"])
+    stored = pq.read_table(server_artifact("mean_points"), columns=["x", "y"])
     projected = {
         "token_search": placed(searches["token"], joints["token"]["joint"].numpy()),
         **{

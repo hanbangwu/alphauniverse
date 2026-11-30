@@ -15,14 +15,13 @@ from threadpoolctl import threadpool_info
 
 from alphauniverse.config import (
     AION_SPECTRUM_ORIGIN,
-    AION_SPECTRUM_TOKEN_WIDTH,
     DATASET_DESI_SUFFIX,
     DATASET_SDSS_SUFFIX,
     SPECTRUM_MODES,
     TOKEN_GRAMS,
     galaxy_count,
 )
-from alphauniverse.dataset.dataset import dataset, spectrum
+from alphauniverse.dataset.dataset import dataset
 from alphauniverse.encoding import store as encoding
 from alphauniverse.search import pql
 from modal_app import (
@@ -32,6 +31,8 @@ from modal_app import (
     SERVING_MEMORY,
     SERVING_SCALEDOWN_WINDOW,
 )
+from server.config import AION_SPECTRUM_TOKEN_WIDTH
+from server.dataset.dataset import spectrum
 
 IMAGE_TOKENS = 4
 SPECTRUM_TOKENS = 4

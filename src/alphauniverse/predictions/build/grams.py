@@ -36,8 +36,9 @@ def padded(vocabulary: int) -> int:
 
 
 def stacked(
-    table: pa.Table, parts: Callable[[pa.RecordBatch], tuple[np.ndarray, ...]]
+    parts: Callable[[pa.RecordBatch], tuple[np.ndarray, ...]],
 ) -> list[torch.Tensor]:
+    table = predictions.predictions()
     stored, start = [], 0
     for rows in table.to_batches():
         tensors = [torch.tensor(array) for array in parts(rows)]
@@ -52,14 +53,14 @@ def stacked(
     return stored
 
 
-def image_forms(survey: str, table: pa.Table) -> Forms:
+def image_forms(survey: str) -> Forms:
     def parts(rows: pa.RecordBatch) -> tuple[np.ndarray, ...]:
         codes, probabilities, spread = predictions.query_image_tokens(
             rows, survey, slice(None)
         )
         return codes.astype(np.int64), probabilities, spread
 
-    codes, probabilities, spread = stacked(table, parts)
+    codes, probabilities, spread = stacked(parts)
 
     def dense(part: slice) -> torch.Tensor:
         tile = spread.new_zeros(
@@ -68,13 +69,12 @@ def image_forms(survey: str, table: pa.Table) -> Forms:
         tile[..., : MODALITY_INFO["tok_image"]["vocab_size"]] = spread[part, :, None]
         return tile.scatter_(-1, codes[part], probabilities[part])
 
-    return Forms(dense, 0.0, PROBABILITY_FLOOR, table.num_rows)
+    return Forms(dense, 0.0, PROBABILITY_FLOOR, predictions.predictions().num_rows)
 
 
-def spectrum_forms(survey: str, table: pa.Table) -> Forms:
+def spectrum_forms(survey: str) -> Forms:
     _, _, mean_square, projected_mean = predictions.basis()[survey]
     (coefficients,) = stacked(
-        table,
         lambda rows: (
             predictions.spectrum_token_coefficients(rows, survey, slice(None))
             + projected_mean,
@@ -84,26 +84,31 @@ def spectrum_forms(survey: str, table: pa.Table) -> Forms:
         lambda part: coefficients[part],
         float(mean_square - projected_mean @ projected_mean),
         SPECTRUM_TOKEN_FLOOR,
-        table.num_rows,
+        predictions.predictions().num_rows,
     )
 
 
-def table_forms(mode: str, table: pa.Table) -> Forms:
+def table_forms(mode: str) -> Forms:
     def parts(rows: pa.RecordBatch) -> tuple[np.ndarray]:
         values = predictions.table_value_probabilities(rows, mode)
         padding = padded(values.shape[-1]) - values.shape[-1]
         return (np.pad(values, ((0, 0), (0, 0), (0, padding))),)
 
-    (values,) = stacked(table, parts)
-    return Forms(lambda part: values[part], 0.0, PROBABILITY_FLOOR, table.num_rows)
+    (values,) = stacked(parts)
+    return Forms(
+        lambda part: values[part],
+        0.0,
+        PROBABILITY_FLOOR,
+        predictions.predictions().num_rows,
+    )
 
 
-def forms(mode: str, table: pa.Table) -> Forms:
+def forms(mode: str) -> Forms:
     if mode in IMAGE_MODES:
-        return image_forms(IMAGE_MODES[mode], table)
+        return image_forms(IMAGE_MODES[mode])
     if mode in SPECTRUM_MODES:
-        return spectrum_forms(SPECTRUM_MODES[mode], table)
-    return table_forms(mode, table)
+        return spectrum_forms(SPECTRUM_MODES[mode])
+    return table_forms(mode)
 
 
 def summed(overlaps: torch.Tensor, forms: Forms, dim: int) -> torch.Tensor:
@@ -129,29 +134,24 @@ def scores(
     )
 
 
-def gram(
-    mode: str, queries: Forms, gallery: Forms | None = None
-) -> dict[str, torch.Tensor]:
-    symmetric = gallery is None
-    if symmetric:
-        gallery = queries
+def gram(mode: str, galaxies: Forms) -> dict[str, torch.Tensor]:
     size = ROWS // WIDTHS[mode]
     found = {
-        name: torch.empty(queries.count, gallery.count, device=device())
+        name: torch.empty(galaxies.count, galaxies.count, device=device())
         for name in TOKEN_GRAMS[mode]
     }
-    for first in tqdm(range(0, queries.count, size), desc=mode):
+    for first in tqdm(range(0, galaxies.count, size), desc=mode):
         rows = slice(first, first + size)
-        left = queries.dense(rows)
-        for second in range(first if symmetric else 0, gallery.count, size):
+        left = galaxies.dense(rows)
+        for second in range(first, galaxies.count, size):
             columns = slice(second, second + size)
-            right = left if symmetric and second == first else gallery.dense(columns)
-            same, forward, backward = scores(left, right, gallery)
+            right = left if second == first else galaxies.dense(columns)
+            same, forward, backward = scores(left, right, galaxies)
             for matrix, direct, transposed in zip(
                 found.values(), (same, forward), (same.T, backward.T)
             ):
                 matrix[rows, columns] = direct
-                if symmetric and second > first:
+                if second > first:
                     matrix[columns, rows] = transposed
     return found
 
@@ -159,5 +159,5 @@ def gram(
 def generate_token_grams() -> None:
     torch.backends.cuda.matmul.fp32_precision = "tf32"
     for mode in TOKEN_GRAMS:
-        for name, matrix in gram(mode, forms(mode, predictions.predictions())).items():
+        for name, matrix in gram(mode, forms(mode)).items():
             np.save(artifact(f"token_gram_{name}"), matrix.cpu().numpy())

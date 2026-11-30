@@ -40,14 +40,8 @@ HSC_ZERO_POINT = 27.0
 AION_SPECTRUM_ORIGIN = 3500.0
 AION_SPECTRUM_PIXEL = 0.8
 AION_SPECTRUM_GRID = AION_SPECTRUM_ORIGIN + AION_SPECTRUM_PIXEL * np.arange(8704)
-AION_SPECTRUM_TOKEN_WIDTH = 32 * AION_SPECTRUM_PIXEL
-SPECTRUM_SMOOTHING_SIGMA = 2
-SPECTRUM_SURVEY = "desi"
 
 AION_EMBEDDING_DIM = 768
-IMAGE_GRID = (
-    MODALITY_INFO["tok_image"]["input_size"] // MODALITY_INFO["tok_image"]["patch_size"]
-)
 
 
 SpectrumSurvey = Literal["desi", "sdss"]
@@ -99,8 +93,6 @@ TABLE_VALUE_COLUMNS = (*LS_TABLE_COLUMNS, *HSC_TABLE_COLUMNS)
 N_TABLE_VALUES = len(TABLE_VALUE_COLUMNS) + 1
 
 REDSHIFT = "redshift"
-REDSHIFT_TABLE_VALUE = 0
-
 REDSHIFT_LIMIT = 6.0
 REDSHIFT_COLUMNS: dict[SpectrumSurvey, tuple[str, str, str]] = {
     "desi": (
@@ -116,23 +108,11 @@ REDSHIFT_COLUMNS: dict[SpectrumSurvey, tuple[str, str, str]] = {
 }
 STORE_COLUMNS = (*TOKEN_SURVEYS, REDSHIFT)
 
-Catalog = Literal["ls", "hsc", "desi", "sdss"]
-CATALOGS: dict[str, Catalog] = {
-    DATASET_LS_SUFFIX: "ls",
-    DATASET_HSC_SUFFIX: "hsc",
-    DATASET_DESI_SUFFIX: "desi",
-    DATASET_SDSS_SUFFIX: "sdss",
-}
 
 WEMM = "tencent/WeMM-Embedding-9B"
 WEMM_DIM = 1024
 QUERY_PREFIX = "Search galaxy spectra, images and catalog measurements for: {}"
-TextModality = Literal["image", "spectrum"]
 PLOT_INCHES = (16.8, 3.84)
-TEXT_SURVEYS: dict[TextModality, str] = {
-    "image": "ls",
-    "spectrum": SPECTRUM_SURVEY,
-}
 
 
 STORES = ("encoded", "tokens")
@@ -154,20 +134,10 @@ def store_writer(role: str) -> pa.ipc.RecordBatchFileWriter:
     return pa.ipc.new_file(artifact(role), store_schema(role))
 
 
-PAIRS = pa.schema(
-    [
-        pa.field("object_id", pa.string(), nullable=False),
-        pa.field("aion", pa.list_(pa.float32(), AION_EMBEDDING_DIM)),
-        pa.field("wemm", pa.list_(pa.float32(), WEMM_DIM)),
-    ]
-)
-
-
 TEXT_VIEWS = pa.schema(
     [
         pa.field("object_id", pa.string(), nullable=False),
         pa.field("view_type", pa.int8()),
-        pa.field("round", pa.int16()),
         pa.field("embedding", pa.list_(pa.float16(), WEMM_DIM)),
     ]
 )
@@ -232,6 +202,7 @@ TEXT_RANK = 128
 TEXT_CONDITION = 256
 VIEWS_PER_PART = 4_000
 PARTS_PER_ROUND = 10
+TEXT_VIEW_PARTS = 200
 PROTOTYPE_HELD_OUT = np.concatenate(
     [
         [110, 301, 319, 830, 1003, 1365, 1413, 1492, 1561, 1653, 1655, 1656, 1790],
@@ -255,21 +226,12 @@ TOKEN_GRAMS = {
     for mode in MODES
 }
 GRAM_NAMES = tuple(name for names in TOKEN_GRAMS.values() for name in names)
-MAPS: dict[str, frozenset[str]] = {
-    "same_place": frozenset(),
-    "any_position": frozenset(get_args(TokenMode)),
-}
-Projection = Literal[*MAPS, "mean", "full"]
 TOKEN_EMBEDDING_RANK = 1024
 SEARCH_RANK = 256
 
 ARTIFACTS: dict[str, str] = {
     "encoded": "arrow",
     "tokens": "arrow",
-    "mean_points": "parquet",
-    "full_points": "parquet",
-    "parametric_umap": "pt",
-    **{f"pairs_{modality}": "parquet" for modality in TEXT_SURVEYS},
     "text_views": "parquet",
     "text_views_held_out": "parquet",
     "text_bases": "npz",
@@ -282,13 +244,7 @@ ARTIFACTS: dict[str, str] = {
     **{f"token_embedding_{name}": "npz" for name in GRAM_NAMES},
     **{f"token_search_{name}": "npz" for name in GRAM_NAMES},
     **{f"aion_prediction_{mode}": "npy" for mode in MODES},
-    **{f"data_gram_{name}": "npy" for name in GRAM_NAMES},
-    **{f"aion_prediction_gram_{name}": "npy" for name in GRAM_NAMES},
-    "observed_reference": "npz",
-    **{f"aion_prediction_embedding_{name}": "npz" for name in GRAM_NAMES},
     "joint_embedding": "npy",
-    "properties": "parquet",
-    **{f"{name}_points": "parquet" for name in MAPS},
 }
 
 PREDICTIONS = pa.schema(
@@ -356,41 +312,6 @@ PREDICTIONS = pa.schema(
         )
     ]
 )
-
-
-LS_PROPERTIES = ("radius", "r_magnitude", "axis_ratio")
-SPECTRAL_PROPERTIES = ("halpha_ew", "dn4000")
-PROBED = (*LS_PROPERTIES, *SPECTRAL_PROPERTIES)
-PROPERTIES = pa.schema(
-    [
-        pa.field("object_id", pa.string(), nullable=False),
-        *(
-            pa.field(f"{label}_{part}", pa.float32())
-            for label in (REDSHIFT, *PROBED)
-            for part in ("measured", "predicted", "width")
-        ),
-        pa.field("g_r", pa.float32()),
-    ]
-)
-
-POINTS = pa.schema(
-    [
-        pa.field("object_id", pa.string(), nullable=False),
-        pa.field("x", pa.float32(), nullable=False),
-        pa.field("y", pa.float32(), nullable=False),
-    ]
-)
-
-
-def points(object_ids: pa.Array, coordinates: np.ndarray) -> pa.Table:
-    return pa.table(
-        {
-            "object_id": object_ids,
-            "x": coordinates[:, 0],
-            "y": coordinates[:, 1],
-        },
-        schema=POINTS,
-    )
 
 
 BUILD_DIR = Path(os.environ.get("ALPHAUNIVERSE_DATA_DIR", ".cache"))

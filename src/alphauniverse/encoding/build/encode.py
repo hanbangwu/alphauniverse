@@ -210,7 +210,7 @@ def tokenize(row: dict) -> dict[str, dict[str, torch.Tensor]]:
 @torch.inference_mode()
 def context(
     tokens: dict[str, torch.Tensor],
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     encoder_tokens, encoder_embeddings, encoder_mask, modality_mask = (
         model().embed_inputs(
             tokens,
@@ -219,13 +219,13 @@ def context(
     )
     with torch.autocast(device_type=device().type, dtype=torch.float16):
         encoded = model()._encode(encoder_tokens, encoder_embeddings, encoder_mask)
-    return encoded, encoder_tokens, encoder_mask, modality_mask
+    return encoded, encoder_mask, modality_mask
 
 
 def encode(
     groups: dict[str, dict[str, torch.Tensor]],
 ) -> tuple[np.ndarray, np.ndarray]:
-    encoded, _, _, modality_mask = context(
+    encoded, _, modality_mask = context(
         {key: slot for group in groups.values() for key, slot in group.items()}
     )
     return (

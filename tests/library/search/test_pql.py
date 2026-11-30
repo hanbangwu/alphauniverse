@@ -13,7 +13,6 @@ from alphauniverse.config import (
     KEPT,
     OBSERVATIONS,
     REDSHIFT,
-    SEARCH_RANK,
     SPECTRUM_MODES,
     SPECTRUM_TOKEN_FLOOR,
     SPECTRUM_TOKEN_RANK,
@@ -114,6 +113,15 @@ def slot_similarities(mode: str, gallery: np.ndarray, query: np.ndarray) -> np.n
 
 def mode_sums(query: pql.Query) -> dict[str, np.ndarray]:
     return pql.column_sums(query.galaxy, pql.selection(query))
+
+
+def scores(query: pql.Query) -> np.ndarray:
+    selected = pql.selection(query)
+    return pql.combine(
+        pql.mode_totals(
+            query.galaxy, selected, pql.positional_slots(selected, query.anywhere)
+        )
+    )
 
 
 def similarity(query: pql.Query) -> np.ndarray:
@@ -389,7 +397,7 @@ def test_results_open_with_the_query_galaxy_then_the_best_other_galaxies(
 
     results = pql.search(ranked)
 
-    expected = pql.scores(ranked)
+    expected = scores(ranked)
     others = np.delete(np.arange(len(expected)), GALAXY)
     best = others[np.argsort(-expected[others], kind="stable")][:matches]
     assert results.galaxies.tolist() == [GALAXY, *best.tolist()]
@@ -422,7 +430,7 @@ def test_a_selection_across_modes_ranks_by_its_mean_standardised_mode_sum(
         [(values - values.mean()) / values.std() for values in sums.values()],
         axis=0,
     )
-    np.testing.assert_allclose(pql.scores(query), expected)
+    np.testing.assert_allclose(scores(query), expected)
 
 
 @pytest.mark.parametrize(
@@ -467,7 +475,7 @@ def test_similarity_ranks_galaxies_as_the_score_does(query: pql.Query) -> None:
 
     np.testing.assert_array_equal(
         np.argsort(-similarities, kind="stable"),
-        np.argsort(-pql.scores(query), kind="stable"),
+        np.argsort(-scores(query), kind="stable"),
     )
 
 
@@ -482,14 +490,6 @@ def test_one_mode_similarity_is_the_mean_fraction_of_the_best_overlap(
     overlaps = log_overlaps("ls_table", dense(table, "ls_table", KEPT)[:, [1, 5]], own)
     expected = np.exp((overlaps - np.log(own.max(axis=-1))).mean(axis=1))
     np.testing.assert_allclose(similarities, expected, rtol=1e-4)
-
-
-def test_similarity_of_image_and_table_modes_is_at_most_one(query: pql.Query) -> None:
-    results = pql.search(query.model_copy(update={"matches": 11}))
-
-    for mode, values in results.similarities.items():
-        if mode not in SPECTRUM_MODES:
-            assert (values <= 1 + 1e-6).all(), mode
 
 
 def test_predicted_lists_each_missing_observation_of_the_selection_once(
@@ -520,7 +520,7 @@ def test_a_whole_mode_search_ranks_by_the_mean_standardised_score_of_its_modes(
     standardized = []
     for name in ("ls_image", "desi_spectrum_anywhere", REDSHIFT):
         stored = whole_mode.stored(name)
-        row = whole_mode.scores(stored["queries"][[1]], stored, SEARCH_RANK)[0]
+        row = whole_mode.scores(stored["queries"][[1]], stored)[0]
         row = row.double().numpy()
         standardized.append((row - row.mean()) / row.std())
     expected = np.mean(standardized, axis=0)

@@ -9,17 +9,17 @@ import modal
 import numpy as np
 import pyarrow.parquet as pq
 
-from alphauniverse.config import DATASET_REVISION, artifact
+from alphauniverse.config import DATASET_REVISION
 from alphauniverse.dataset.dataset import encode
-from alphauniverse.text_search.build.alignment import photos
-from alphauniverse.text_search.build.text_views import training
 from alphauniverse.text_search.text_search import (
-    embed_queries,
+    embed_query,
     query_directions,
     text_vectors,
 )
 from benchmarks.common import git
+from benchmarks.library.text_search.build.pairs import photos
 from modal_app import CACHE_PATH, build_image, cache_volume
+from server.config import server_artifact
 
 app = modal.App("alphauniverse-text-search-sheet")
 image = build_image.add_local_python_source("modal_app")
@@ -68,7 +68,9 @@ def pages(scores: dict[str, np.ndarray]) -> dict[str, dict[str, Any]]:
 
 def production_pages() -> dict[str, dict[str, Any]]:
     stored = text_vectors()
-    directions = query_directions(embed_queries(list(QUERIES)), stored.query_mean)
+    directions = query_directions(
+        np.stack([embed_query(text) for text in QUERIES]), stored.query_mean
+    )
     return pages(dict(zip(QUERIES, (directions @ stored.vectors.T).numpy())))
 
 
@@ -79,24 +81,22 @@ def described(galaxies: set[int]) -> dict[str, Any]:
         for batch in photos(chosen)
         for picture in batch
     ]
-    magnitude = pq.read_table(artifact("properties"), columns=["r_magnitude_measured"])
+    magnitude = pq.read_table(
+        server_artifact("properties"), columns=["r_magnitude_measured"]
+    )
     magnitude = magnitude.column(0).to_numpy(zero_copy_only=False)[chosen]
-    points = pq.read_table(artifact("mean_points"), columns=["x", "y"])
+    points = pq.read_table(server_artifact("mean_points"), columns=["x", "y"])
     coordinates = np.stack([points.column(name).to_numpy() for name in ("x", "y")], 1)
     low, high = np.percentile(coordinates, [0.5, 99.5], axis=0)
     coordinates = np.clip(coordinates, low, high)
-    trained = np.isin(chosen, training())
     return {
         "map": encoded(((coordinates - low) / (high - low) * 65535).astype(np.uint16)),
         "galaxies": {
             str(galaxy): {
                 "image": picture,
                 "r": None if np.isnan(r_magnitude) else round(float(r_magnitude), 1),
-                "trained": bool(flag),
             }
-            for galaxy, picture, r_magnitude, flag in zip(
-                chosen, pictures, magnitude, trained
-            )
+            for galaxy, picture, r_magnitude in zip(chosen, pictures, magnitude)
         },
     }
 
@@ -132,13 +132,12 @@ main {{ max-width: 1200px; margin: 0 auto; padding: 24px 16px; display: grid; gr
 .strip {{ display: grid; grid-auto-flow: column; grid-auto-columns: 112px; gap: 6px; overflow-x: auto; }}
 figure {{ margin: 0; font: 11px ui-monospace, monospace; color: var(--muted); }}
 figure img {{ width: 112px; height: 112px; border-radius: 4px; display: block; }}
-figure.trained img {{ outline: 3px solid var(--mark); outline-offset: -3px; }}
 .label {{ font-weight: 600; grid-column: 1 / -1; }}
 select {{ font: inherit; max-width: 100%; }}
 </style>
 <main>
 <h1>Text search sheet</h1>
-<p>Each row is one version's 8 best matches out of every galaxy, with its r magnitude; an outlined tile trained the text model. The map is the site's AION map, each galaxy shaded by its score percentile, darkest highest, with the 8 best matches in orange.</p>
+<p>Each row is one version's 8 best matches out of every galaxy, with its r magnitude. The map is the site's AION map, each galaxy shaded by its score percentile, darkest highest, with the 8 best matches in orange.</p>
 <ul>{names}</ul>
 <label>Query <select id="query"></select></label>
 <div id="rows"></div>
@@ -178,7 +177,7 @@ function show() {{
     row.className = "row";
     const tiles = entry.top.map(galaxy => {{
       const about = data.galaxies[galaxy];
-      return `<figure class="${{about.trained ? "trained" : ""}}"><img alt="galaxy ${{galaxy}}" src="data:image/png;base64,${{about.image}}"><figcaption>#${{galaxy}} r ${{about.r ?? "?"}}</figcaption></figure>`;
+      return `<figure><img alt="galaxy ${{galaxy}}" src="data:image/png;base64,${{about.image}}"><figcaption>#${{galaxy}} r ${{about.r ?? "?"}}</figcaption></figure>`;
     }}).join("");
     row.innerHTML = `<div class="label"></div><canvas></canvas><div class="strip">${{tiles}}</div>`;
     row.querySelector(".label").textContent = name;

@@ -33,7 +33,6 @@ from alphauniverse.encoding.build import encode
 from alphauniverse.predictions import store as predictions
 
 DECODED_BANDS = (*LS_BANDS, *HSC_BANDS)
-CENTRAL = (0.16, 0.84)
 MODALITIES = {
     "ls_image": LegacySurveyImage,
     "hsc_image": HSCImage,
@@ -232,32 +231,3 @@ def generate_aion_predictions() -> None:
         start += rows.num_rows
     for found in stored.values():
         found.flush()
-
-
-def deviation(moments: torch.Tensor) -> np.ndarray:
-    means, squares = moments.chunk(2, dim=-1)
-    return (squares - means**2).sum(dim=-1).mean(dim=-1).sqrt().cpu().numpy()
-
-
-def widths(
-    rows: pa.RecordBatch, depths: dict[str, np.ndarray]
-) -> dict[str, np.ndarray]:
-    found = {}
-    for mode, survey in IMAGE_MODES.items():
-        vectors = codebook(decoder(mode), MODALITY_INFO["tok_image"]["vocab_size"])
-        moments = torch.cat((vectors, vectors**2), dim=-1)
-        found[mode] = deviation(image_latents(rows, survey, moments))
-    for mode, survey in SPECTRUM_MODES.items():
-        vectors = codebook(
-            decoder(mode), MODALITY_INFO["tok_spectrum_desi"]["vocab_size"]
-        )
-        moments = torch.cat((vectors, vectors**2), dim=-1)
-        found[mode] = deviation(spectrum_latents(rows, survey, moments))
-    for mode in TABLE_MODES:
-        probabilities, values = (
-            predictions.table_value_probabilities(rows, mode),
-            bin_values(mode),
-        )
-        lower, upper = (quantiles(probabilities, values, share) for share in CENTRAL)
-        found[mode] = np.sqrt((((upper - lower) / 2 * depths[mode]) ** 2).mean(axis=1))
-    return found

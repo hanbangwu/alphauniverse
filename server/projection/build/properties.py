@@ -7,23 +7,29 @@ from sklearn.model_selection import KFold, cross_val_predict
 
 from alphauniverse.config import (
     DATASET_LS_SUFFIX,
-    LS_PROPERTIES,
     LS_ZERO_POINT,
-    PROPERTIES,
     REDSHIFT,
+    REDSHIFT_COLUMNS,
     SEED,
-    SPECTRAL_PROPERTIES,
     SPECTRUM_MODES,
+    TOKEN_SURVEYS,
     artifact,
 )
+from alphauniverse.dataset.dataset import dataset, redshift
 from alphauniverse.encoding.store import object_ids
 from alphauniverse.predictions import store as predictions
 from alphauniverse.predictions.build import aion_predictions
 from alphauniverse.predictions.build.observations import (
     column_values,
-    measured_redshifts,
-    samples,
-    spectra,
+    redshift_rows,
+    taken,
+)
+from server.config import (
+    CENTRAL,
+    LS_PROPERTIES,
+    PROPERTIES,
+    SPECTRAL_PROPERTIES,
+    server_artifact,
 )
 
 ALPHAS = np.logspace(-3, 4, 15)
@@ -34,6 +40,29 @@ BREAK_BANDS = ((3850.0, 3950.0), (4000.0, 4100.0))
 MINIMUM_PIXELS = 5
 MINIMUM_SIGNAL = 3
 BATCH = 256
+
+
+def measured_redshifts(galaxies: np.ndarray) -> tuple[np.ndarray, list[str | None]]:
+    rows = redshift_rows(galaxies)
+    surveys = [redshift(row) for row in rows]
+    values = [
+        np.nan if survey is None else row[REDSHIFT_COLUMNS[survey][0]]
+        for row, survey in zip(rows, surveys)
+    ]
+    return np.array(values), surveys
+
+
+def spectra(survey: str, galaxies: np.ndarray) -> pa.StructArray:
+    return taken(dataset().data.column(TOKEN_SURVEYS[survey]), galaxies)
+
+
+def valid_samples(cells: pa.StructArray, row: int) -> tuple[np.ndarray, ...]:
+    wavelength, flux, ivar, mask = (
+        np.asarray(cells.field(field)[row].values)
+        for field in ("lambda", "flux", "ivar", "mask")
+    )
+    valid = (wavelength > 0) & (ivar > 0) & ~mask
+    return wavelength[valid], flux[valid], ivar[valid]
 
 
 def magnitudes(galaxies: np.ndarray, band: str) -> np.ndarray:
@@ -105,7 +134,7 @@ def spectral_properties(
             for row, position in enumerate(part):
                 if not cells[row].is_valid:
                     continue
-                wavelength, flux, ivar = samples(cells, row)
+                wavelength, flux, ivar = valid_samples(cells, row)
                 rest = wavelength / (1 + redshifts[position])
                 found[:, position] = (
                     halpha_ew(rest, flux, ivar),
@@ -135,7 +164,7 @@ def predicted_redshifts() -> tuple[np.ndarray, np.ndarray]:
     ]
     lower, median, upper = (
         np.concatenate([spread_quantiles(found, values, share) for found in batches])
-        for share in (aion_predictions.CENTRAL[0], 0.5, aion_predictions.CENTRAL[1])
+        for share in (CENTRAL[0], 0.5, CENTRAL[1])
     )
     return median, (upper - lower) / 2
 
@@ -176,4 +205,4 @@ def generate_properties() -> None:
         for name, values in columns.items()
     }
     table = pa.table({"object_id": object_ids()} | arrays, schema=PROPERTIES)
-    pq.write_table(table, artifact("properties"))
+    pq.write_table(table, server_artifact("properties"))

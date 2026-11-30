@@ -155,7 +155,6 @@ def written_views(
                     for galaxy in rng.choice(galaxies, len(view_types))
                 ],
                 "view_type": view_types,
-                "round": np.full(len(view_types), index // 2),
                 "embedding": pa.FixedSizeListArray.from_arrays(
                     vectors.astype(np.float16).ravel(), WEMM_DIM
                 ),
@@ -195,9 +194,9 @@ def test_training_uses_every_part_for_a_fixed_number_of_steps(
     )
     generated = []
 
-    def generate_text_views(parts: int) -> None:
-        generated.append(parts)
-        for index in range(parts):
+    def generate_text_views() -> None:
+        generated.append(text_regression.TEXT_VIEW_PARTS)
+        for index in range(text_regression.TEXT_VIEW_PARTS):
             written_views(folder / f"part-{index:05d}.parquet", training, rng, index)
 
     calls = []
@@ -280,8 +279,10 @@ def test_a_galaxy_s_text_vectors_do_not_depend_on_its_batch(
         rng.standard_normal((5, width)).astype(np.float32),
     )
     queries = rng.standard_normal((4, WEMM_DIM)).astype(np.float32)
-    monkeypatch.setattr(text_regression, "generic_queries", lambda: ["a"] * 4)
-    monkeypatch.setattr(text_regression, "embed_queries", lambda _: queries)
+    monkeypatch.setattr(
+        text_regression, "generic_queries", lambda: [str(index) for index in range(4)]
+    )
+    monkeypatch.setattr(text_regression, "embed_query", lambda text: queries[int(text)])
 
     text_regression.generate_text_vectors()
 

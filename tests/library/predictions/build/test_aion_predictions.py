@@ -17,7 +17,6 @@ from alphauniverse.config import (
     MODES,
     REDSHIFT,
     SPECTRUM_MODES,
-    TABLE_MODES,
     artifact,
     device,
 )
@@ -185,62 +184,6 @@ def test_quantiles_skip_bins_without_a_value() -> None:
     ]
 
     np.testing.assert_array_equal(found, [[[1.0]], [[3.0]], [[5.0]]])
-
-
-def test_widths_are_the_predicted_spread_in_every_mode(
-    tree: Path, random_weights: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    rows = certain(
-        np.random.default_rng(1).integers(
-            MODALITY_INFO["tok_image"]["vocab_size"], size=LegacySurveyImage.num_tokens
-        )
-    )
-    rng = np.random.default_rng(2)
-    values = {
-        mode: np.sort(rng.normal(size=(count, vocabulary)), axis=1)
-        for mode, (_, count, vocabulary) in TABLE_MODES.items()
-    }
-    depths = {mode: rng.random(len(found)) for mode, found in values.items()}
-    monkeypatch.setattr(aion_predictions, "bin_values", values.get)
-
-    found = aion_predictions.widths(rows, depths)
-
-    for mode in IMAGE_MODES:
-        np.testing.assert_allclose(found[mode], 0, atol=1e-6, err_msg=mode)
-    for mode, survey in SPECTRUM_MODES.items():
-        vectors = aion_predictions.codebook(
-            aion_predictions.decoder(mode),
-            MODALITY_INFO["tok_spectrum_desi"]["vocab_size"],
-        ).double()
-        coefficients = predictions.spectrum_token_coefficients(
-            rows, survey, slice(None)
-        )
-        dense = torch.from_numpy(predictions.distributions(mode, coefficients)).to(
-            vectors
-        )
-        variance = dense @ vectors**2 - (dense @ vectors) ** 2
-        np.testing.assert_allclose(
-            found[mode],
-            variance.sum(-1).mean(-1).sqrt().cpu().numpy(),
-            rtol=1e-4,
-            err_msg=mode,
-        )
-    for mode, bins in values.items():
-        cumulative = predictions.table_value_probabilities(rows, mode)[0].cumsum(
-            axis=-1
-        )
-        lower, upper = (
-            bins[
-                np.arange(len(bins)), (cumulative < share * cumulative[:, -1:]).sum(-1)
-            ]
-            for share in aion_predictions.CENTRAL
-        )
-        np.testing.assert_allclose(
-            found[mode],
-            [np.sqrt((((upper - lower) / 2 * depths[mode]) ** 2).mean())],
-            rtol=1e-5,
-            err_msg=mode,
-        )
 
 
 class Fixed:

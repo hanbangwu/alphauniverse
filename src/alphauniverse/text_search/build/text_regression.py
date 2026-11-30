@@ -21,6 +21,7 @@ from alphauniverse.config import (
     SEED,
     TEXT_CONDITION,
     TEXT_RANK,
+    TEXT_VIEW_PARTS,
     TOKEN_GRAMS,
     VIEW_COMBINATIONS,
     VIEW_TYPES,
@@ -35,7 +36,7 @@ from alphauniverse.config import (
 from alphauniverse.encoding.store import rows
 from alphauniverse.predictions.build import embeddings
 from alphauniverse.text_search.build import text_views
-from alphauniverse.text_search.text_search import embed_queries
+from alphauniverse.text_search.text_search import embed_query
 
 HIDDEN = 512
 KIND_WIDTH = 16
@@ -44,7 +45,6 @@ MASKED = 0.3
 DROPPED = 0.1
 STEPS = 60
 TRAINING_STEPS = 111_000
-TEXT_VIEW_PARTS = 200
 LOGGED = 100
 LEARNING_RATE = 1e-3
 WEIGHT_DECAY = 1e-3
@@ -348,7 +348,7 @@ def report(network: Regression, held: HeldOut, bases: Bases) -> dict:
 def train_text_regression() -> None:
     import wandb
 
-    text_views.generate_text_views(TEXT_VIEW_PARTS)
+    text_views.generate_text_views()
     joint = embeddings.loaded("joint_embedding", torch.float32)
     paths = [text_views.part_path(index) for index in range(TEXT_VIEW_PARTS)]
     _, first_kinds, first_found = views(paths[:PARTS_PER_ROUND])
@@ -471,7 +471,10 @@ def generate_text_vectors() -> None:
     joint = embeddings.loaded("joint_embedding", torch.float32)
     vectors = predicted_vectors(network, bases, joint, torch.arange(len(joint)))
     np.save(artifact("text_vectors"), vectors)
-    np.save(artifact("text_query_mean"), embed_queries(generic_queries()).mean(axis=0))
+    np.save(
+        artifact("text_query_mean"),
+        np.mean([embed_query(text) for text in generic_queries()], axis=0),
+    )
 
 
 def generic_queries() -> list[str]:

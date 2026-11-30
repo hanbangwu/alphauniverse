@@ -4,7 +4,7 @@ import numpy as np
 import pyarrow as pa
 import pytest
 from aion.fourm.modality_info import MODALITY_INFO
-from datasets import Dataset, Features, Sequence, Value
+from datasets import Dataset
 from PIL import Image
 
 from alphauniverse.config import (
@@ -24,32 +24,7 @@ from alphauniverse.dataset.dataset import (
     predicted_image,
     redshift,
     samples,
-    spectrum,
 )
-
-SPECTRUM_CELL = {"lambda": [-1.0, 4000.0], "flux": [9.0, 1.0], "mask": [True, False]}
-
-
-@pytest.fixture
-def stored(monkeypatch: pytest.MonkeyPatch) -> None:
-    spectrum_feature = {
-        "lambda": Sequence(Value("float32")),
-        "flux": Sequence(Value("float32")),
-        "mask": Sequence(Value("bool")),
-    }
-    rows = Dataset.from_dict(
-        {
-            TOKEN_SURVEYS["desi"]: [None, SPECTRUM_CELL],
-            TOKEN_SURVEYS["sdss"]: [SPECTRUM_CELL, None],
-        },
-        features=Features(
-            {
-                TOKEN_SURVEYS["desi"]: spectrum_feature,
-                TOKEN_SURVEYS["sdss"]: spectrum_feature,
-            }
-        ),
-    )
-    monkeypatch.setattr(dataset_module, "dataset", lambda: rows)
 
 
 def test_a_rectangular_source_is_cropped_about_its_center() -> None:
@@ -202,11 +177,6 @@ def test_an_hsc_aion_prediction_is_colored_from_nanomaggies_as_a_legacy_survey_o
     )
 
     assert predicted_image(hsc, "hsc") == predicted_image(flux, "ls")
-
-
-def test_unmatched_survey_has_no_spectrum(stored: None) -> None:
-    assert spectrum(0, "desi") is None
-    assert spectrum(0, "sdss").column("wavelength").to_pylist() == [4000.0]
 
 
 @pytest.mark.parametrize(

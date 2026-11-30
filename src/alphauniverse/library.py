@@ -14,7 +14,7 @@ from alphauniverse.predictions.store import aion_predictions
 from alphauniverse.search import pql
 from alphauniverse.text_search.text_search import (
     TextQuery,
-    embed_queries,
+    embed_query,
     text_search,
 )
 
@@ -509,7 +509,7 @@ def search_by_text(text: str, matches: int = 32) -> SearchByTextResults:
         ``modality_scores`` gives the redshift token's contribution under both
         ``"desi_table"`` and ``"sdss_table"``.
     """
-    found = text_search(TextQuery(text=text, matches=matches), embed_queries)
+    found = text_search(TextQuery(text=text, matches=matches), embed_query)
     contributions = dict(
         zip(config.MODES, found.contributions.numpy(force=True).T, strict=True)
     )

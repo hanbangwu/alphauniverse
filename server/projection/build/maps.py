@@ -4,10 +4,11 @@ import torch
 from tqdm import tqdm
 from umap import UMAP
 
-from alphauniverse.config import MAPS, MODES, SEED, artifact, points
+from alphauniverse.config import MODES, SEED, artifact
 from alphauniverse.encoding.store import object_ids
 from alphauniverse.predictions.build.embeddings import BATCH
 from alphauniverse.predictions.whole_mode import contributions, whole_mode_totals
+from server.config import MAPS, points, server_artifact
 
 NEIGHBORS = UMAP().n_neighbors - 1
 
@@ -47,6 +48,6 @@ def generate_maps() -> None:
                 object_ids(),
                 placed(nearest(len(features), anywhere, NEIGHBORS), features),
             ),
-            artifact(f"{name}_points"),
+            server_artifact(f"{name}_points"),
             compression="zstd",
         )

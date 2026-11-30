@@ -9,6 +9,7 @@ import numpy as np
 from alphauniverse.config import DATASET_REVISION, SEED
 from benchmarks.common import environment, git, memory
 from modal_app import CACHE_PATH, build_image, cache_volume
+from server.config import server_artifact
 
 app = modal.App("alphauniverse-projection")
 image = build_image.add_local_python_source("modal_app")
@@ -48,21 +49,19 @@ def benchmark_projection_quality() -> dict[str, Any]:
     import torch
     from sklearn.manifold import trustworthiness
 
-    from alphauniverse.config import artifact, device, galaxy_count
+    from alphauniverse.config import device, galaxy_count
     from server.projection.build.parametric_umap import (
         ParametricUMAP,
-        sample,
+        embedding_count,
         scan,
-        split,
     )
 
-    _, validation = split(sample())
     _, embedded = scan(
         galaxy_count(),
-        np.random.default_rng(SEED).choice(validation, SIZE, replace=False),
+        np.random.default_rng(SEED).choice(embedding_count(), SIZE, replace=False),
     )
 
-    saved = torch.load(artifact("parametric_umap"), map_location=device())
+    saved = torch.load(server_artifact("parametric_umap"), map_location=device())
     model = ParametricUMAP(saved["dim"]).to(device())
     model.load_state_dict(saved["state"])
     projected = model.eval().transform(embedded)

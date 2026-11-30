@@ -3,8 +3,8 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 
 from alphauniverse.config import ImageSurvey, SpectrumSurvey
-from alphauniverse.dataset.dataset import image, smoothed, spectrum
-from server.dataset.dataset import positions
+from alphauniverse.dataset.dataset import image
+from server.dataset.dataset import positions, smoothed, spectrum
 from server.galaxy import Row
 from server.responses import ARROW_STREAM, PNG, RevalidatedRoute, arrow
 

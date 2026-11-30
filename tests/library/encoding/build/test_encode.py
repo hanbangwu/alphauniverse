@@ -10,7 +10,9 @@ from aion.modalities import DESISpectrum, LegacySurveyImage
 from alphauniverse import config
 from alphauniverse.config import (
     HSC_BANDS,
+    HSC_TABLE_COLUMNS,
     LS_BANDS,
+    LS_TABLE_COLUMNS,
     OBJECT_ID,
     REDSHIFT,
     REDSHIFT_COLUMNS,
@@ -18,7 +20,7 @@ from alphauniverse.config import (
     TOKEN_SURVEYS,
 )
 from alphauniverse.encoding.build import encode as encode_module
-from alphauniverse.encoding.store import N_HSC_TABLE_VALUES, N_LS_TABLE_VALUES, source
+from alphauniverse.encoding.store import source
 from scripts.fixture import forget
 
 pytestmark = pytest.mark.usefixtures("random_weights")
@@ -145,10 +147,10 @@ def test_generated_stores_have_their_schemas_and_a_vector_per_token(
             for column in table.column_names
         }
         assert vectors["ls"] == [
-            LegacySurveyImage.num_tokens + N_LS_TABLE_VALUES
+            LegacySurveyImage.num_tokens + len(LS_TABLE_COLUMNS)
         ] * len(rows)
         assert vectors["hsc"] == [
-            LegacySurveyImage.num_tokens + N_HSC_TABLE_VALUES
+            LegacySurveyImage.num_tokens + len(HSC_TABLE_COLUMNS)
             if row[TOKEN_SURVEYS["hsc"]]
             else None
             for row in rows

@@ -18,7 +18,6 @@ from alphauniverse.config import (
     DATASET_REVISION,
     GRAM_NAMES,
     MODES,
-    SEARCH_RANK,
     TokenMode,
 )
 from alphauniverse.predictions import whole_mode
@@ -91,7 +90,7 @@ def stage_times(query: pql.Query) -> dict[str, float]:
     marks.append(time.perf_counter())
     pql.similarity(pql.fractions(pql.selected_peaks(peaks, selected), totals))
     marks.append(time.perf_counter())
-    galaxies = pql.ranked(scored, query.galaxy, query.matches)
+    galaxies = pql.ranked(scored, query.galaxy, query.matches, ())
     marks.append(time.perf_counter())
     pql.maps(forms, peaks, pql.gathered(galaxies))
     marks.append(time.perf_counter())
@@ -137,12 +136,10 @@ def mode_stage_times(query: pql.ModeQuery) -> dict[str, float]:
         found = whole_mode.stored(
             f"{mode}_anywhere" if mode in query.anywhere else mode
         )
-        matched = whole_mode.scores(
-            found["queries"][[query.galaxy]], found, SEARCH_RANK
-        )
+        matched = whole_mode.scores(found["queries"][[query.galaxy]], found)
         totals[mode] = matched[0].double().numpy()
     scored = sum(whole_mode.contributions(totals).values())
-    galaxies = pql.ranked(scored, query.galaxy, query.matches)
+    galaxies = pql.ranked(scored, query.galaxy, query.matches, ())
     marks.append(time.perf_counter())
     forms = pql.galaxy_forms(query.galaxy)
     pql.maps(forms, pql.slot_peaks(forms), pql.gathered(galaxies))

@@ -22,6 +22,7 @@ cache_volume = modal.Volume.from_name("alphauniverse-cache", create_if_missing=T
 
 environment = {
     "ALPHAUNIVERSE_DATA_DIR": CACHE_PATH,
+    "ALPHAUNIVERSE_SERVER_DIR": CACHE_PATH,
     "HF_HOME": CACHE_PATH,
     "WANDB_DIR": CACHE_PATH,
 }
@@ -93,15 +94,15 @@ def generate_projections() -> None:
 class QueryEmbedder:
     @modal.enter(snap=True)
     def load(self) -> None:
-        from alphauniverse.text_search.text_search import embed_queries
+        from alphauniverse.text_search.text_search import embed_query
 
-        embed_queries(["a galaxy"])
+        embed_query("a galaxy")
 
     @modal.method()
-    def embed(self, texts: list[str]) -> np.ndarray:
-        from alphauniverse.text_search.text_search import embed_queries
+    def embed(self, text: str) -> np.ndarray:
+        from alphauniverse.text_search.text_search import embed_query
 
-        return embed_queries(texts)
+        return embed_query(text)
 
 
 serving_image = (

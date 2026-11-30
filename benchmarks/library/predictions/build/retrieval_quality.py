@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -7,16 +8,19 @@ import modal
 import numpy as np
 import pyarrow as pa
 import torch
+from aion.fourm.modality_info import MODALITY_INFO
 from tqdm import tqdm
 
 from alphauniverse.config import (
     DATASET_REVISION,
     GRAM_NAMES,
+    IMAGE_MODES,
     SEED,
+    SPECTRUM_MODES,
     STORE_COLUMNS,
     TOKEN_EMBEDDING_RANK,
     TOKEN_GRAMS,
-    artifact,
+    WIDTHS,
     device,
     galaxy_count,
 )
@@ -24,21 +28,15 @@ from alphauniverse.encoding import store as encoding
 from alphauniverse.encoding.build import encode
 from alphauniverse.encoding.store import tokens
 from alphauniverse.predictions import store as predictions
-from alphauniverse.predictions import whole_mode
 from alphauniverse.predictions.build import aion_predictions, embeddings, grams
 from alphauniverse.predictions.build import predictions as predictions_module
-from benchmarks.common import (
-    COMBINED,
-    environment,
-    git,
-    memory,
-    standardized,
-)
+from benchmarks.artifacts import any_artifact, benchmark_artifact
+from benchmarks.common import COMBINED, environment, git, memory, standardized
 from benchmarks.library.predictions.build import observed_grams
 from modal_app import CACHE_PATH, build_image, cache_volume
 from server.projection.build import parametric_umap
 
-app = modal.App("alphauniverse-retrieval-quality")
+app = modal.App("alphauniverse-retrieval-quality").include(observed_grams.app)
 image = build_image.add_local_python_source("modal_app")
 
 REPORT = Path("docs/benchmarks/retrieval_quality.json")
@@ -69,7 +67,7 @@ def encoded(
     hidden = dict.fromkeys(column for column in STORE_COLUMNS if column not in kept)
     records, means = [], []
     for row in tqdm(tokens().take(galaxies).to_pylist(), desc="encode"):
-        context, _, mask, _ = encode.context(predictions_module.inputs(row | hidden))
+        context, mask, _ = encode.context(predictions_module.inputs(row | hidden))
         means.append(context[0].float().mean(dim=0))
         predicted = predictions_module.decode(context, mask, predictions_module.TARGETS)
         records.append(
@@ -88,10 +86,105 @@ def reverse_rows(
     sources = torch.from_numpy(galaxies).to(device())
     found = {}
     for name, matrix in pairs.items():
-        stored = np.load(artifact(f"{role}_gram_{name}"), mmap_mode="r")
+        stored = np.load(any_artifact(f"{role}_gram_{name}"), mmap_mode="r")
         row = torch.from_numpy(stored[galaxies]).to(device())
         row[torch.arange(len(galaxies), device=device()), sources] = matrix.diagonal()
         found[name] = row
+    return found
+
+
+def stacked_of(
+    table: pa.Table, parts: Callable[[pa.RecordBatch], tuple[np.ndarray, ...]]
+) -> list[torch.Tensor]:
+    stored, start = [], 0
+    for rows in table.to_batches():
+        tensors = [torch.tensor(array) for array in parts(rows)]
+        if not stored:
+            stored = [
+                tensor.new_empty((table.num_rows, *tensor.shape[1:]), device=device())
+                for tensor in tensors
+            ]
+        for target, tensor in zip(stored, tensors, strict=True):
+            target[start : start + rows.num_rows] = tensor
+        start += rows.num_rows
+    return stored
+
+
+def image_forms_of(survey: str, table: pa.Table) -> grams.Forms:
+    def parts(rows: pa.RecordBatch) -> tuple[np.ndarray, ...]:
+        codes, probabilities, spread = predictions.query_image_tokens(
+            rows, survey, slice(None)
+        )
+        return codes.astype(np.int64), probabilities, spread
+
+    codes, probabilities, spread = stacked_of(table, parts)
+
+    def dense(part: slice) -> torch.Tensor:
+        tile = spread.new_zeros(
+            (
+                *spread[part].shape,
+                grams.padded(MODALITY_INFO["tok_image"]["vocab_size"]),
+            )
+        )
+        tile[..., : MODALITY_INFO["tok_image"]["vocab_size"]] = spread[part, :, None]
+        return tile.scatter_(-1, codes[part], probabilities[part])
+
+    return grams.Forms(dense, 0.0, grams.PROBABILITY_FLOOR, table.num_rows)
+
+
+def spectrum_forms_of(survey: str, table: pa.Table) -> grams.Forms:
+    _, _, mean_square, projected_mean = predictions.basis()[survey]
+    (coefficients,) = stacked_of(
+        table,
+        lambda rows: (
+            predictions.spectrum_token_coefficients(rows, survey, slice(None))
+            + projected_mean,
+        ),
+    )
+    return grams.Forms(
+        lambda part: coefficients[part],
+        float(mean_square - projected_mean @ projected_mean),
+        grams.SPECTRUM_TOKEN_FLOOR,
+        table.num_rows,
+    )
+
+
+def table_forms_of(mode: str, table: pa.Table) -> grams.Forms:
+    def parts(rows: pa.RecordBatch) -> tuple[np.ndarray]:
+        values = predictions.table_value_probabilities(rows, mode)
+        padding = grams.padded(values.shape[-1]) - values.shape[-1]
+        return (np.pad(values, ((0, 0), (0, 0), (0, padding))),)
+
+    (values,) = stacked_of(table, parts)
+    return grams.Forms(
+        lambda part: values[part], 0.0, grams.PROBABILITY_FLOOR, table.num_rows
+    )
+
+
+def forms_of(mode: str, table: pa.Table) -> grams.Forms:
+    if mode in IMAGE_MODES:
+        return image_forms_of(IMAGE_MODES[mode], table)
+    if mode in SPECTRUM_MODES:
+        return spectrum_forms_of(SPECTRUM_MODES[mode], table)
+    return table_forms_of(mode, table)
+
+
+def one_way_gram(
+    mode: str, queries: grams.Forms, gallery: grams.Forms
+) -> dict[str, torch.Tensor]:
+    size = grams.ROWS // WIDTHS[mode]
+    found = {
+        name: torch.empty(queries.count, gallery.count, device=device())
+        for name in TOKEN_GRAMS[mode]
+    }
+    for first in range(0, queries.count, size):
+        rows = slice(first, first + size)
+        left = queries.dense(rows)
+        for second in range(0, gallery.count, size):
+            columns = slice(second, second + size)
+            same, forward, _ = grams.scores(left, gallery.dense(columns), gallery)
+            for matrix, direct in zip(found.values(), (same, forward)):
+                matrix[rows, columns] = direct
     return found
 
 
@@ -102,13 +195,13 @@ def token_rows(
     found = {test: {"exact": {}, "reverse": {}} for test in tests}
     stored = {test: predictions.predictions().take(galaxies[test]) for test in tests}
     for mode in TOKEN_GRAMS:
-        gallery = grams.forms(mode, predictions.predictions())
+        gallery = grams.forms(mode)
         for test, table in tests.items():
-            queries = grams.forms(mode, table)
-            found[test]["exact"] |= grams.gram(mode, queries, gallery)
+            queries = forms_of(mode, table)
+            found[test]["exact"] |= one_way_gram(mode, queries, gallery)
             found[test]["reverse"] |= reverse_rows(
                 "token",
-                grams.gram(mode, grams.forms(mode, stored[test]), queries),
+                one_way_gram(mode, forms_of(mode, stored[test]), queries),
                 galaxies[test],
             )
     return found
@@ -119,7 +212,7 @@ def aion_prediction_rows(
 ) -> dict[str, dict[str, dict[str, torch.Tensor]]]:
     torch.backends.cuda.matmul.fp32_precision = "ieee"
     torch.backends.cudnn.conv.fp32_precision = "ieee"
-    with np.load(artifact("observed_reference")) as references:
+    with np.load(benchmark_artifact("observed_reference")) as references:
         depths = {
             mode: torch.from_numpy(references[f"{mode}_depth"]).to(device())
             for mode in TOKEN_GRAMS
@@ -165,12 +258,19 @@ def aion_prediction_scores(
 def embedded(role: str) -> dict[str, dict[str, torch.Tensor]]:
     found = {}
     for name in GRAM_NAMES:
-        with np.load(artifact(f"{role}_{name}")) as stored:
+        with np.load(any_artifact(f"{role}_{name}")) as stored:
             found[name] = {
                 part: torch.from_numpy(stored[part]).to(device())
                 for part in ("galleries", "offsets", "singular_values")
             }
     return found
+
+
+def query_vectors(rows: torch.Tensor, found: dict[str, torch.Tensor]) -> torch.Tensor:
+    offsets, galleries = found["offsets"], found["galleries"]
+    matrix = rows - rows.mean(dim=1, keepdim=True) - offsets + offsets.mean()
+    singular_values = found["singular_values"][: galleries.shape[1]].to(galleries)
+    return matrix @ (galleries / singular_values)
 
 
 def ranks(scores: torch.Tensor, sources: torch.Tensor) -> torch.Tensor:
@@ -192,12 +292,12 @@ def family(
     sources: torch.Tensor,
 ) -> dict[str, Any]:
     vectors = {
-        name: embeddings.query_vectors(row, found[name])
-        for name, row in rows["exact"].items()
+        name: query_vectors(row, found[name]) for name, row in rows["exact"].items()
     }
     scored = rows | {
         rank: {
-            name: whole_mode.scores(vectors[name], found[name], rank)
+            name: vectors[name][:, :rank] @ found[name]["galleries"][:, :rank].T
+            + found[name]["offsets"]
             for name in vectors
         }
         for rank in RANKS
@@ -266,6 +366,7 @@ def measure() -> dict[str, Any]:
 
 @app.local_entrypoint()
 def main() -> None:
+    observed_grams.observed_grams.remote()
     report = {
         "commit": git("describe", "--always", "--dirty"),
         "revision": DATASET_REVISION,

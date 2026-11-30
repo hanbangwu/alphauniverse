@@ -14,21 +14,23 @@ from alphauniverse.config import (
     REDSHIFT,
     REDSHIFT_COLUMNS,
     REDSHIFT_LIMIT,
-    REDSHIFT_TABLE_VALUE,
-    SPECTRUM_SURVEY,
     TABLE_VALUE_COLUMNS,
-    Catalog,
     ImageSurvey,
     SpectrumSurvey,
 )
 from alphauniverse.dataset.dataset import predicted_image, redshift
-from alphauniverse.encoding.store import FIRST_LS_TABLE_VALUE
 from alphauniverse.predictions.store import (
     dense_image_tokens,
     distributions,
     spectrum_token_coefficients,
 )
 from alphauniverse.predictions.store import row as prediction_row
+from server.config import (
+    FIRST_LS_TABLE_VALUE,
+    REDSHIFT_TABLE_VALUE,
+    SPECTRUM_SURVEY,
+    Catalog,
+)
 from server.dataset.dataset import catalog, fitted, table
 from server.encoding.false_color import false_colors, image_lattice, spectrum_lattice
 from server.galaxy import Row

@@ -51,9 +51,6 @@ def test_each_stored_embedding_is_the_best_rank_approximation_of_its_centered_gr
             for part in ("queries", "galleries"):
                 np.testing.assert_array_equal(cut[part], found[part][:, :SEARCH_RANK])
             np.testing.assert_array_equal(cut["offsets"], found["offsets"])
-        np.testing.assert_array_equal(
-            found["self_scores"], np.diagonal(gram), err_msg=name
-        )
 
 
 def test_at_full_rank_scores_rank_galaxies_as_a_one_way_gram_does() -> None:
@@ -65,20 +62,6 @@ def test_at_full_rank_scores_rank_galaxies_as_a_one_way_gram_does() -> None:
 
     difference = found["queries"] @ found["galleries"].T + found["offsets"] - gram
     np.testing.assert_allclose(difference - difference[:, :1], 0, atol=1e-9)
-
-
-def test_a_galaxy_s_own_row_gives_its_stored_query_vector() -> None:
-    gram = torch.from_numpy(
-        np.random.default_rng(2).standard_normal((GALAXIES, GALAXIES))
-    )
-    found = embeddings.embedding(gram)
-    chosen = [3, 0, 17]
-
-    np.testing.assert_allclose(
-        embeddings.query_vectors(gram[chosen], found),
-        found["queries"][chosen],
-        atol=1e-9,
-    )
 
 
 def test_the_joint_embedding_is_every_block_scaled_side_by_side(

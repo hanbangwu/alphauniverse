@@ -4,7 +4,7 @@ from functools import cache
 import numpy as np
 import torch
 
-from alphauniverse.config import MODES, SEARCH_RANK, artifact
+from alphauniverse.config import MODES, artifact
 
 
 @cache
@@ -16,10 +16,8 @@ def stored(name: str) -> dict[str, torch.Tensor]:
         }
 
 
-def scores(
-    queries: torch.Tensor, found: dict[str, torch.Tensor], rank: int
-) -> torch.Tensor:
-    return queries[:, :rank] @ found["galleries"][:, :rank].T + found["offsets"]
+def scores(queries: torch.Tensor, found: dict[str, torch.Tensor]) -> torch.Tensor:
+    return queries @ found["galleries"].T + found["offsets"]
 
 
 def whole_mode_totals(
@@ -29,7 +27,7 @@ def whole_mode_totals(
     for mode in MODES:
         if mode in modes:
             found = stored(f"{mode}_anywhere" if mode in anywhere else mode)
-            matched = scores(found["queries"][galaxies], found, SEARCH_RANK)
+            matched = scores(found["queries"][galaxies], found)
             totals[mode] = matched.double().numpy()
     return totals
 

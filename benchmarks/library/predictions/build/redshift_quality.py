@@ -15,15 +15,16 @@ from alphauniverse.config import (
     REDSHIFT,
     REDSHIFT_COLUMNS,
     STORE_COLUMNS,
-    artifact,
 )
 from alphauniverse.encoding.store import tokens
 from alphauniverse.predictions.build import aion_predictions
 from alphauniverse.predictions.build import predictions as predictions_module
-from alphauniverse.predictions.build.observations import measured_redshifts, observed
+from alphauniverse.predictions.build.observations import observed
 from benchmarks.common import environment, git, memory
 from modal_app import CACHE_PATH, build_image, cache_volume
+from server.config import server_artifact
 from server.projection.build import properties
+from server.projection.build.properties import measured_redshifts
 
 app = modal.App("alphauniverse-redshift-quality")
 image = build_image.add_local_python_source("modal_app")
@@ -77,7 +78,9 @@ def measure() -> dict[str, Any]:
     galaxies = observed(REDSHIFT)
     values, surveys = measured_redshifts(galaxies)
     surveys = np.array(surveys)
-    shipped = pq.read_table(artifact("properties"), columns=[f"{REDSHIFT}_predicted"])
+    shipped = pq.read_table(
+        server_artifact("properties"), columns=[f"{REDSHIFT}_predicted"]
+    )
     medians = {
         "stored": shipped.column(0).to_numpy()[galaxies],
         "hidden": hidden(galaxies),

@@ -76,12 +76,10 @@ def augmented(text: str) -> str:
     return QUERY_PREFIX.format(text)
 
 
-def embed_queries(texts: list[str]) -> np.ndarray:
+def embed_query(text: str) -> np.ndarray:
     with LOADING:
         model = text_model()
-    return model.encode_query(
-        [augmented(text) for text in texts], normalize_embeddings=True
-    )
+    return model.encode_query(augmented(text), normalize_embeddings=True)
 
 
 @cache
@@ -101,12 +99,10 @@ def query_directions(embedded: np.ndarray, mean: torch.Tensor) -> torch.Tensor:
     return F.normalize(torch.from_numpy(embedded) - mean, dim=-1)
 
 
-def text_search(
-    query: TextQuery, embed: Callable[[list[str]], np.ndarray]
-) -> TextResults:
+def text_search(query: TextQuery, embed: Callable[[str], np.ndarray]) -> TextResults:
     with LOADING:
         stored = text_vectors()
-    embedded = embed([query.text])[0]
+    embedded = embed(query.text)
     direction = query_directions(embedded, stored.query_mean)
     scores = stored.vectors @ direction
     top = scores.topk(min(query.matches, len(scores))).indices

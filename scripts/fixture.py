@@ -23,11 +23,8 @@ from alphauniverse.config import (
     KEPT,
     LS_BANDS,
     LS_TABLE_COLUMNS,
-    MAPS,
     MODES,
     PREDICTIONS,
-    PROBED,
-    PROPERTIES,
     REDSHIFT,
     REDSHIFT_COLUMNS,
     SEED,
@@ -45,7 +42,6 @@ from alphauniverse.config import (
     artifact,
     dataset_dir,
     galaxy_count,
-    points,
     store_schema,
     store_writer,
 )
@@ -65,6 +61,7 @@ from alphauniverse.predictions.store import (
 from alphauniverse.predictions.whole_mode import stored
 from alphauniverse.search.pql import agreements, basket_sum, sampled
 from alphauniverse.text_search.text_search import text_vectors
+from server.config import MAPS, PROBED, PROPERTIES, points, server_artifact
 
 TOKENS: dict[str, int] = {
     "ls": LegacySurveyImage.num_tokens + 12,
@@ -376,7 +373,6 @@ def _text_views(rng: np.random.Generator, galaxies: int) -> None:
             {
                 "object_id": identifiers(galaxies),
                 "view_type": rng.integers(len(VIEW_TYPES), size=galaxies),
-                "round": np.zeros(galaxies, int),
                 "embedding": pa.FixedSizeListArray.from_arrays(
                     vectors.astype(np.float16).ravel(), WEMM_DIM
                 ),
@@ -429,7 +425,6 @@ def _token_embeddings(rng: np.random.Generator, galaxies: int) -> None:
             queries=rng.standard_normal((galaxies, TOKEN_EMBEDDING_RANK), np.float32),
             galleries=rng.standard_normal((galaxies, TOKEN_EMBEDDING_RANK), np.float32),
             offsets=rng.standard_normal(galaxies, np.float32),
-            self_scores=rng.standard_normal(galaxies, np.float32),
             singular_values=np.sort(rng.random(galaxies))[::-1],
         )
 
@@ -478,14 +473,14 @@ def build(galaxies: int) -> Path:
 
     pq.write_table(
         points(rows, _project(basis, anchors.mean(axis=1))),
-        artifact("mean_points"),
+        server_artifact("mean_points"),
         compression="zstd",
     )
 
     for name in MAPS:
         pq.write_table(
             points(rows, rng.standard_normal((galaxies, 2)).astype(np.float32)),
-            artifact(f"{name}_points"),
+            server_artifact(f"{name}_points"),
             compression="zstd",
         )
 
@@ -495,14 +490,14 @@ def build(galaxies: int) -> Path:
             rows.take(owner),
             _project(basis, anchors.reshape(-1, AION_EMBEDDING_DIM)),
         ),
-        artifact("full_points"),
+        server_artifact("full_points"),
         compression="zstd",
     )
 
     _predictions(rng, galaxies)
     made = _aion_predictions(rng, galaxies)
     _dataset(rng, galaxies, made)
-    pq.write_table(_properties(rng, galaxies), artifact("properties"))
+    pq.write_table(_properties(rng, galaxies), server_artifact("properties"))
     _token_embeddings(rng, galaxies)
     generate_token_search()
     _text_views(rng, galaxies)

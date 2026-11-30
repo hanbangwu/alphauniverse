@@ -4,9 +4,7 @@ from typing import get_args
 import pytest
 from fastapi.testclient import TestClient
 
-from alphauniverse.config import (
-    Projection,
-)
+from server.config import Projection
 
 
 @pytest.mark.parametrize("projection", get_args(Projection))

@@ -15,14 +15,16 @@ from alphauniverse.config import (
     GRAM_NAMES,
     TOKEN_EMBEDDING_RANK,
     TOKEN_GRAMS,
-    artifact,
     device,
 )
-from alphauniverse.predictions.build import embeddings
+from benchmarks.artifacts import benchmark_artifact, benchmark_loaded
 from benchmarks.common import environment, git, memory
+from benchmarks.library.predictions.build import observed_grams
 from modal_app import CACHE_PATH, build_image, cache_volume
 
-app = modal.App("alphauniverse-aion_prediction-embedding-quality")
+app = modal.App("alphauniverse-aion_prediction-embedding-quality").include(
+    observed_grams.app
+)
 image = build_image.add_local_python_source("modal_app")
 
 REPORT = Path("docs/benchmarks/aion_prediction_embedding_quality.json")
@@ -106,9 +108,9 @@ def stored_rows(
 def block(name: str, mode: str, references: dict) -> dict[str, Any]:
     galleries = torch.from_numpy(references[f"{mode}_galleries"]).to(device())
     saturation = torch.from_numpy(references[f"{mode}_saturation"]).float().to(device())
-    measured = embeddings.loaded(f"data_gram_{name}", torch.float32)
-    expected = embeddings.loaded(f"aion_prediction_gram_{name}", torch.float32)
-    stored = np.load(artifact(f"aion_prediction_embedding_{name}"))
+    measured = benchmark_loaded(f"data_gram_{name}", torch.float32)
+    expected = benchmark_loaded(f"aion_prediction_gram_{name}", torch.float32)
+    stored = np.load(benchmark_artifact(f"aion_prediction_embedding_{name}"))
     queries = torch.from_numpy(stored["queries"]).to(device())
     vectors, offsets = (
         torch.from_numpy(stored[part]).to(device())[galleries]
@@ -163,7 +165,7 @@ def block(name: str, mode: str, references: dict) -> dict[str, Any]:
     volumes={CACHE_PATH: cache_volume},
 )
 def measure() -> dict[str, Any]:
-    with np.load(artifact("observed_reference")) as stored:
+    with np.load(benchmark_artifact("observed_reference")) as stored:
         references = dict(stored)
     blocks = {
         name: block(name, mode, references)
@@ -173,7 +175,9 @@ def measure() -> dict[str, Any]:
     return {
         "environment": environment(),
         "device": torch.cuda.get_device_name(),
-        "galaxies": len(np.load(artifact(f"data_gram_{GRAM_NAMES[0]}"), mmap_mode="r")),
+        "galaxies": len(
+            np.load(benchmark_artifact(f"data_gram_{GRAM_NAMES[0]}"), mmap_mode="r")
+        ),
         "ranks": RANKS,
         "blocks": blocks,
         "memory": memory(),
@@ -182,6 +186,8 @@ def measure() -> dict[str, Any]:
 
 @app.local_entrypoint()
 def main() -> None:
+    observed_grams.observed_grams.remote()
+    observed_grams.aion_prediction_embeddings.remote()
     report = {
         "commit": git("describe", "--always", "--dirty"),
         "revision": DATASET_REVISION,

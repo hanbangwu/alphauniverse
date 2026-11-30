@@ -1,12 +1,7 @@
 import numpy as np
 
-from alphauniverse.config import (
-    AION_SPECTRUM_ORIGIN,
-    AION_SPECTRUM_TOKEN_WIDTH,
-    IMAGE_GRID,
-    LS_TABLE_COLUMNS,
-    REDSHIFT,
-)
+from alphauniverse.config import AION_SPECTRUM_ORIGIN, LS_TABLE_COLUMNS, REDSHIFT
+from server.config import AION_SPECTRUM_TOKEN_WIDTH, IMAGE_GRID
 from server.search.export import masked, selection
 from server.search.queries import Search
 

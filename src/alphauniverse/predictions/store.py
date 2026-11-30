@@ -6,10 +6,7 @@ from aion.fourm.modality_info import MODALITY_INFO
 from aion.modalities import DESISpectrum, LegacySurveyImage
 
 from alphauniverse.config import (
-    HSC_TABLE_COLUMNS,
     KEPT,
-    LS_TABLE_COLUMNS,
-    REDSHIFT,
     SPECTRUM_MODES,
     SPECTRUM_TOKEN_RANK,
     TABLE_MODES,
@@ -120,15 +117,3 @@ def distributions(mode: str, form: np.ndarray) -> np.ndarray:
 @cache
 def aion_predictions(mode: str) -> np.ndarray:
     return np.load(artifact(f"aion_prediction_{mode}"), mmap_mode="r")
-
-
-def table_value_aion_predictions(galaxy: int) -> dict[str, float]:
-    found = {
-        column: float(value)
-        for survey, columns in (("ls", LS_TABLE_COLUMNS), ("hsc", HSC_TABLE_COLUMNS))
-        for column, value in zip(
-            columns, aion_predictions(f"{survey}_table")[galaxy], strict=True
-        )
-    }
-    found[REDSHIFT] = float(aion_predictions(REDSHIFT)[galaxy, 0])
-    return found

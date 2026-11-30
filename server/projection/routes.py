@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, Response
 
-from alphauniverse.config import Projection, artifact
+from server.config import Projection, server_artifact
 from server.responses import BINARY_OCTET, RevalidatedRoute, file
 
 router = APIRouter(tags=["projection"], route_class=RevalidatedRoute)
@@ -13,7 +13,7 @@ router = APIRouter(tags=["projection"], route_class=RevalidatedRoute)
     responses={200: {"content": BINARY_OCTET}},
 )
 def get_projections(projection: Projection, request: Request) -> Response:
-    return file(artifact(f"{projection}_points"), request)
+    return file(server_artifact(f"{projection}_points"), request)
 
 
 @router.head("/projections/{projection}", include_in_schema=False)
@@ -27,7 +27,7 @@ def head_projections(projection: Projection, request: Request) -> Response:
     responses={200: {"content": BINARY_OCTET}},
 )
 def get_properties(request: Request) -> Response:
-    return file(artifact("properties"), request)
+    return file(server_artifact("properties"), request)
 
 
 @router.head("/galaxies/property", include_in_schema=False)

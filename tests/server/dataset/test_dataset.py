@@ -9,7 +9,7 @@ from alphauniverse.config import (
     TOKEN_SURVEYS,
 )
 from server.dataset import dataset as dataset_module
-from server.dataset.dataset import fitted, table, table_columns
+from server.dataset.dataset import fitted, spectrum, table, table_columns
 
 
 def test_fitted_amplitude_weights_unmasked_samples_by_inverse_variance(
@@ -55,3 +55,33 @@ def test_table_keeps_numeric_catalog_columns(
 
     assert table(1) == {TABLE_VALUE_COLUMNS[0]: None, TABLE_VALUE_COLUMNS[1]: 3.0}
     table_columns.cache_clear()
+
+
+SPECTRUM_CELL = {"lambda": [-1.0, 4000.0], "flux": [9.0, 1.0], "mask": [True, False]}
+
+
+@pytest.fixture
+def stored(monkeypatch: pytest.MonkeyPatch) -> None:
+    spectrum_feature = {
+        "lambda": Sequence(Value("float32")),
+        "flux": Sequence(Value("float32")),
+        "mask": Sequence(Value("bool")),
+    }
+    rows = Dataset.from_dict(
+        {
+            TOKEN_SURVEYS["desi"]: [None, SPECTRUM_CELL],
+            TOKEN_SURVEYS["sdss"]: [SPECTRUM_CELL, None],
+        },
+        features=Features(
+            {
+                TOKEN_SURVEYS["desi"]: spectrum_feature,
+                TOKEN_SURVEYS["sdss"]: spectrum_feature,
+            }
+        ),
+    )
+    monkeypatch.setattr(dataset_module, "dataset", lambda: rows)
+
+
+def test_unmatched_survey_has_no_spectrum(stored: None) -> None:
+    assert spectrum(0, "desi") is None
+    assert spectrum(0, "sdss").column("wavelength").to_pylist() == [4000.0]

@@ -3,8 +3,6 @@ from astropy.table import MaskedColumn
 
 from alphauniverse.config import (
     AION_SPECTRUM_ORIGIN,
-    AION_SPECTRUM_TOKEN_WIDTH,
-    IMAGE_GRID,
     IMAGE_MODES,
     OBSERVATIONS,
     REDSHIFT,
@@ -12,6 +10,7 @@ from alphauniverse.config import (
     TABLE_VALUE_COLUMNS,
 )
 from alphauniverse.encoding import store as encoding
+from server.config import AION_SPECTRUM_TOKEN_WIDTH, IMAGE_GRID
 from server.dataset.dataset import catalog
 from server.dataset.export import identities, written
 from server.search.queries import ModeSearch, Search, Selection

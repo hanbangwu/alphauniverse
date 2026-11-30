@@ -17,23 +17,26 @@ from alphauniverse.config import (
     DATASET_REVISION,
     MODES,
     SEED,
-    TEXT_SURVEYS,
     VIEW_COMBINATIONS,
-    artifact,
+    device,
     galaxy_count,
 )
-from alphauniverse.text_search.build.alignment import held_out, pairs
+from alphauniverse.encoding.store import rows
 from alphauniverse.text_search.build.text_regression import FRAMES, generic_queries
 from alphauniverse.text_search.text_search import (
     TextQuery,
-    embed_queries,
+    embed_query,
     query_directions,
     text_vectors,
 )
+from benchmarks.artifacts import benchmark_artifact
 from benchmarks.common import environment, git, memory
+from benchmarks.library.text_search.build import pairs as pairs_builder
+from benchmarks.library.text_search.build.pairs import TEXT_SURVEYS, TextModality
 from modal_app import CACHE_PATH, build_image, cache_volume
+from server.config import server_artifact
 
-app = modal.App("alphauniverse-text-search")
+app = modal.App("alphauniverse-text-search").include(pairs_builder.app)
 image = build_image.add_local_python_source("modal_app")
 
 
@@ -378,22 +381,18 @@ def morphology_rows(
     }
 
 
-def precision(
-    labels: dict[str, np.ndarray], held: np.ndarray, side: str, score: np.ndarray
-) -> float:
-    inside = labels["known"][held]
-    return float(average_precision_score(labels[side][held][inside], score[inside]))
+def precision(labels: dict[str, np.ndarray], side: str, score: np.ndarray) -> float:
+    inside = labels["known"]
+    return float(average_precision_score(labels[side][inside], score[inside]))
 
 
 def separation(
     scores: dict[str, np.ndarray],
     both: tuple[str, str],
     labels: dict[str, np.ndarray],
-    held: np.ndarray,
 ) -> float:
     found = [
-        precision(labels, held, side, scores[own][held])
-        - precision(labels, held, side, scores[other][held])
+        precision(labels, side, scores[own]) - precision(labels, side, scores[other])
         for side, own, other in zip(SIDES, both, both[::-1])
     ]
     return round(sum(found) / len(found), 4)
@@ -406,13 +405,11 @@ def pair_rows(
     phrasings: tuple[tuple[str, str], ...],
     labels: dict[str, np.ndarray],
     estimated: dict[str, np.ndarray],
-    held: np.ndarray,
     percentiles: dict[str, np.ndarray],
     imaged: np.ndarray,
 ) -> dict[str, dict[str, dict[str, Any]]]:
-    ranked = partial(precision, labels, held)
-    known = labels["known"][held]
-    rates = {side: labels[side][held][known].mean() for side in SIDES}
+    ranked = partial(precision, labels)
+    rates = {side: labels[side][labels["known"]].mean() for side in SIDES}
     nulls = {
         side: np.quantile([ranked(side, row) for row in random_scores], 0.95)
         for side in SIDES
@@ -422,8 +419,8 @@ def pair_rows(
         found = {side: scores[text] for side, text in zip(SIDES, both)}
         plus, minus = np.split(edits[both], 2)
         for (side, opposite), text in zip(SIDES.items(), both):
-            own = ranked(side, found[side][held])
-            specificity = own - ranked(side, found[opposite][held])
+            own = ranked(side, found[side])
+            specificity = own - ranked(side, found[opposite])
             edit_null = np.quantile(
                 [
                     abs(ranked(side, first) - ranked(side, second))
@@ -457,6 +454,27 @@ def pair_rows(
     return rows
 
 
+def pairs(modality: TextModality) -> tuple[np.ndarray, torch.Tensor, torch.Tensor]:
+    table = pq.read_table(
+        benchmark_artifact(f"pairs_{modality}"), columns=["object_id", "aion", "wemm"]
+    )
+    galaxy = rows(table.column("object_id"))
+    aion, wemm = (
+        torch.as_tensor(
+            np.asarray(table.column(name).combine_chunks().flatten()).reshape(
+                len(galaxy), -1
+            ),
+            device=device(),
+        )
+        for name in ("aion", "wemm")
+    )
+    return galaxy, aion, wemm
+
+
+def embedded(texts: list[str]) -> np.ndarray:
+    return np.stack([embed_query(text) for text in texts])
+
+
 @app.function(
     image=image,
     gpu="L40S",
@@ -466,7 +484,6 @@ def pair_rows(
     volumes={CACHE_PATH: cache_volume},
 )
 def benchmark_text_search_quality(half: str) -> dict[str, Any]:
-    held = np.flatnonzero(held_out(np.arange(galaxy_count())).cpu().numpy())
     start = HALVES.index(half)
     chosen = {
         name: tuple(zip(pair.high[start::2], pair.low[start::2]))
@@ -478,12 +495,10 @@ def benchmark_text_search_quality(half: str) -> dict[str, Any]:
         text for found in shapes.values() for text in found
     ]
 
-    generic = embed_queries(generic_queries())
-    queries = {
-        "plain": query_directions(embed_queries(texts), text_vectors().query_mean)
-    }
+    generic = embedded(generic_queries())
+    queries = {"plain": query_directions(embedded(texts), text_vectors().query_mean)}
     for (name, frame), block in zip(FRAMES.items(), np.split(generic, len(FRAMES))):
-        framed = embed_queries([frame.format(text) for text in texts])
+        framed = embedded([frame.format(text) for text in texts])
         queries[name] = query_directions(framed, torch.from_numpy(block.mean(axis=0)))
     queries = {name: rows.numpy() for name, rows in queries.items()}
     rng = np.random.default_rng(SEED)
@@ -496,14 +511,14 @@ def benchmark_text_search_quality(half: str) -> dict[str, Any]:
     for modality in TEXT_SURVEYS:
         galaxy, _, wemm = pairs(modality)
         views[modality] = galaxy, centered(wemm.cpu().numpy())
-    imaged = np.intersect1d(held, views["image"][0])
+    imaged = views["image"][0]
     reference = view_scorer(views, {"images": ("image",)})(queries["plain"], imaged)
     percentiles = {
         text: (np.argsort(np.argsort(row)) + 1) / len(imaged)
         for text, row in zip(texts, reference["images"])
     }
 
-    properties = pq.read_table(artifact("properties"))
+    properties = pq.read_table(server_artifact("properties"))
     measured = {
         name: properties.column(pair.label).to_numpy(zero_copy_only=False)
         for name, pair in PAIRS.items()
@@ -526,7 +541,7 @@ def benchmark_text_search_quality(half: str) -> dict[str, Any]:
         vectors = dict(zip(texts, queries[which]))
         edits = [edited(vectors[high], vectors[low], steps) for high, low in phrased]
         scored = scorer(queries[which], slice(None))
-        nulls = scorer(np.concatenate([random_directions, *edits]), held)
+        nulls = scorer(np.concatenate([random_directions, *edits]), slice(None))
         for name, scores in scored.items():
             method = f"{family}, {name}"
             by_text = dict(zip(texts, scores))
@@ -537,9 +552,7 @@ def benchmark_text_search_quality(half: str) -> dict[str, Any]:
                 target: {
                     source: {
                         both[0]: {
-                            "separation": separation(
-                                by_text, both, labels[target], held
-                            )
+                            "separation": separation(by_text, both, labels[target])
                         }
                         for both in found
                     }
@@ -558,7 +571,6 @@ def benchmark_text_search_quality(half: str) -> dict[str, Any]:
                     found,
                     labels[pair],
                     estimated[pair],
-                    held,
                     percentiles,
                     imaged,
                 )
@@ -566,18 +578,18 @@ def benchmark_text_search_quality(half: str) -> dict[str, Any]:
         "environment": environment(),
         "device": torch.cuda.get_device_name(),
         "half": half,
-        "galaxies": len(held),
+        "galaxies": galaxy_count(),
         "random_directions": RANDOM_DIRECTIONS,
         "edits": EDITS,
         "pairs": {
             name: {
                 "label": pair.label,
                 "mode": pair.mode,
-                "galaxies": int(labels[name]["known"][held].sum()),
+                "galaxies": int(labels[name]["known"].sum()),
             }
             | {
                 f"{side}_base_rate": round(
-                    float(labels[name][side][held][labels[name]["known"][held]].mean()),
+                    float(labels[name][side][labels[name]["known"]].mean()),
                     4,
                 )
                 for side in SIDES
@@ -593,6 +605,7 @@ def benchmark_text_search_quality(half: str) -> dict[str, Any]:
 
 @app.local_entrypoint()
 def main(half: str = HALVES[0]) -> None:
+    pairs_builder.pairs.remote()
     report = {
         "commit": git("describe", "--always", "--dirty"),
         "revision": DATASET_REVISION,

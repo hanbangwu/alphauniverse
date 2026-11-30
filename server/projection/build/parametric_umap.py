@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from typing import NamedTuple
 
 import numpy as np
@@ -14,17 +15,15 @@ from umap.umap_ import find_ab_params, fuzzy_simplicial_set
 from alphauniverse.config import (
     AION_EMBEDDING_DIM,
     DATASET_REVISION,
-    POINTS,
     SEED,
     STORE_COLUMNS,
     WANDB_ENTITY,
     WANDB_MODE,
     WANDB_PROJECT,
-    artifact,
     device,
-    points,
 )
-from alphauniverse.encoding.store import object_ids, source, stream
+from alphauniverse.encoding.store import object_ids, source
+from server.config import POINTS, points, server_artifact
 
 BATCH = 1024
 EPOCHS = 20
@@ -57,6 +56,27 @@ class ParametricUMAP(nn.Module):
             self(chunk.to(device())).cpu() for chunk in torch.split(rows, 4096)
         ]
         return torch.cat(projected).numpy()
+
+
+CHUNK = 128
+
+
+def stream() -> Iterator[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    for survey in STORE_COLUMNS:
+        start = 0
+        for stored in source("encoded").to_batches(columns=[survey], batch_size=CHUNK):
+            valid = stored.column(survey).is_valid()
+            batch = stored.filter(valid)
+            cells = batch.column(survey)
+            offsets = np.asarray(cells.offsets, dtype=np.intp)
+            yield (
+                start + np.flatnonzero(valid.to_numpy(zero_copy_only=False)),
+                offsets - offsets[0],
+                np.asarray(cells.flatten().flatten(), dtype=np.float32).reshape(
+                    -1, AION_EMBEDDING_DIM
+                ),
+            )
+            start += stored.num_rows
 
 
 class Graph(NamedTuple):
@@ -172,7 +192,7 @@ def fit_parametric_umap(training: np.ndarray, validation: np.ndarray) -> Paramet
 
     torch.save(
         {"dim": training.shape[1], "state": model.state_dict()},
-        artifact("parametric_umap"),
+        server_artifact("parametric_umap"),
     )
     return model.eval()
 
@@ -224,12 +244,12 @@ def generate_projections() -> None:
 
     pq.write_table(
         points(identifiers, model.transform(mean)),
-        artifact("mean_points"),
+        server_artifact("mean_points"),
         compression="zstd",
     )
 
     with pq.ParquetWriter(
-        artifact("full_points"), POINTS, compression="zstd"
+        server_artifact("full_points"), POINTS, compression="zstd"
     ) as writer:
         for galaxies, offsets, values in tqdm(stream(), desc="project"):
             owner = np.repeat(galaxies, np.diff(offsets))

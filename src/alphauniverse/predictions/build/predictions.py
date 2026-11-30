@@ -47,8 +47,6 @@ class Mode(NamedTuple):
     name: str
     keys: tuple[str, ...]
     positions: np.ndarray
-    vocabulary: int
-    survey: str
 
 
 MODES = (
@@ -57,8 +55,6 @@ MODES = (
             f"{survey}_image",
             (key,),
             np.arange(LegacySurveyImage.num_tokens),
-            MODALITY_INFO["tok_image"]["vocab_size"],
-            survey,
         )
         for survey, key in IMAGES.items()
     ),
@@ -67,8 +63,6 @@ MODES = (
             f"{survey}_spectrum",
             (key,),
             np.arange(1, DESISpectrum.num_tokens),
-            MODALITY_INFO["tok_spectrum_desi"]["vocab_size"],
-            survey,
         )
         for survey, key in SPECTRA.items()
     ),
@@ -77,8 +71,6 @@ MODES = (
             f"{survey}_table",
             keys,
             np.arange(1),
-            MODALITY_INFO["tok_spectrum_desi"]["vocab_size"],
-            survey,
         )
         for survey, keys in TABLE_VALUES.items()
     ),
@@ -86,8 +78,6 @@ MODES = (
         REDSHIFT,
         (REDSHIFT_KEY,),
         np.arange(1),
-        MODALITY_INFO["tok_z"]["vocab_size"],
-        REDSHIFT,
     ),
 )
 SPECTRUM_TOKEN_TARGETS = {
@@ -117,10 +107,6 @@ def save_prediction_basis(fitted: dict[str, tuple[np.ndarray, np.ndarray]]) -> N
             for name, value in zip(("mean", "directions"), pair, strict=True)
         },
     )
-
-
-def distributions(predicted: dict[str, np.ndarray], mode: Mode) -> np.ndarray:
-    return np.concatenate([predicted[key] for key in mode.keys])
 
 
 def inputs(row: dict) -> dict[str, torch.Tensor]:
@@ -182,7 +168,7 @@ def decode(
 def predictions(
     tokens: dict[str, torch.Tensor], targets: dict[str, np.ndarray]
 ) -> dict[str, np.ndarray]:
-    encoded, _, encoder_mask, _ = encode.context(tokens)
+    encoded, encoder_mask, _ = encode.context(tokens)
     return decode(encoded, encoder_mask, targets)
 
 

@@ -6,7 +6,7 @@ Each benchmark runs on Modal against the production artifacts and writes ``docs/
 Projection quality
 ------------------
 
-How faithfully does the :term:`parametric UMAP` projection behind ``mean_points`` and ``full_points`` keep neighbors? ``projection_quality`` takes 10,000 embeddings held out of the projector's training, projects them, and compares each embedding's :math:`k` nearest neighbors by cosine distance in 768 dimensions, :math:`N_k(i)`, with its :math:`k` nearest on the map, :math:`\hat N_k(i)`, for :math:`k = 15` and :math:`100`:
+How faithfully does the :term:`parametric UMAP` projection behind ``mean_points`` and ``full_points`` keep neighbors? ``projection_quality`` takes 10,000 embeddings at random, projects them, and compares each embedding's :math:`k` nearest neighbors by cosine distance in 768 dimensions, :math:`N_k(i)`, with its :math:`k` nearest on the map, :math:`\hat N_k(i)`, for :math:`k = 15` and :math:`100`:
 
 .. math::
 
@@ -29,7 +29,7 @@ where :math:`r(i, j)` is :math:`j`'s rank among :math:`i`'s neighbors in 768 dim
 Text search quality
 -------------------
 
-Does a query find the galaxies it describes, rather than the galaxies any query ranks high? ``text_search_quality`` ranks the galaxies :term:`held out` of both the text regression's and the maps' training with nine pairs of opposite descriptions. Each side's answer is a third of a measured value in ``properties`` (:doc:`reference`): the top third for the first side, the bottom third for the second.
+Does a query find the galaxies it describes, rather than the galaxies any query ranks high? ``text_search_quality`` ranks every galaxy with nine pairs of opposite descriptions. Each side's answer is a third of a measured value in ``properties`` (:doc:`reference`): the top third for the first side, the bottom third for the second.
 
 ============== ================================ =======
 Pair           Value                            Mode
@@ -51,7 +51,7 @@ A method scores galaxy :math:`g` for the query direction :math:`\tilde t` of :do
 - *search framed*: the same, with the query written after its mode set's framing, none for everything, "an image of", "the spectrum of" or "the photometry of", and less the mean of the generic queries with that framing.
 - *views*: the mean of :math:`\cos(\tilde t, \tilde e)` over WeMM-Embedding's embeddings :math:`e` of the galaxy's observed image and DESI spectrum plot, each less its modality's mean, at unit length.
 
-For each side, among the held-out galaxies with the value:
+For each side, among the galaxies with the value:
 
 - *average precision* (AP) ranks them by the phrasing's score: it averages, over every galaxy in the side's third, the fraction in that third among the galaxies ranked at or above it;
 - *specificity* is that AP less the AP of the opposite side's phrasing on the same third;
@@ -65,9 +65,9 @@ The random null is reported, not required: random directions rank mostly along t
 
 Over all galaxies with the value, *precision@32* is the fraction of the phrasing's top 32 in its own third and in the opposite third. Over all galaxies, as text search shows them, *page precision@32* is the same fraction with AION's predicted value standing in for a missing measurement, placed in the measured thirds, and *page measured@32* is the fraction of those 32 that are measured. The predicted values come from the same embeddings the search reads, so the page figures describe what a reader sees rather than test it.
 
-*Image percentile@32* needs no label: among the held-out galaxies, it is the mean percentile, under *views* over the observed image alone, of the phrasing's top 32. The stored vectors predict views from AION embeddings, so it measures whether the prediction ranks a query as the galaxy's real image would. *Views* over images alone is the reference, so it scores near 1 by construction.
+*Image percentile@32* needs no label: among the galaxies with a Legacy Survey image, it is the mean percentile, under *views* over the observed image alone, of the phrasing's top 32. The stored vectors predict views from AION embeddings, so it measures whether the prediction ranks a query as the galaxy's real image would. *Views* over images alone is the reference, so it scores near 1 by construction.
 
-Five morphology classes have six phrasings each, split into halves as above: spiral, elliptical, edge-on, merger and irregular. They have no labels. For each method, *overlap@8* between two classes is the mean, over the half's three phrasing pairs, of the fraction of the 8 galaxies text search shows first that both phrasings share; a method that tells the classes apart keeps it near zero. For each phrasing the report also keeps the median r magnitude of that page and the image percentile@8 of its top 8 held-out galaxies.
+Five morphology classes have six phrasings each, split into halves as above: spiral, elliptical, edge-on, merger and irregular. They have no labels. For each method, *overlap@8* between two classes is the mean, over the half's three phrasing pairs, of the fraction of the 8 galaxies text search shows first that both phrasings share; a method that tells the classes apart keeps it near zero. For each phrasing the report also keeps the median r magnitude of that page and the image percentile@8 of its top 8 galaxies with a Legacy Survey image.
 
 .. bokeh-plot::
    :source-position: none

@@ -1,9 +1,11 @@
 import numpy as np
 import torch
+from aion.fourm.modality_info import MODALITY_INFO
 
 from alphauniverse.config import (
     KEPT,
     PROBABILITY_FLOOR,
+    REDSHIFT,
     SPECTRUM_TOKEN_FLOOR,
     TOP_CODES,
 )
@@ -21,6 +23,17 @@ def kind(mode: Mode) -> str:
     return mode.name.split("_")[-1]
 
 
+def survey(mode: Mode) -> str:
+    return mode.name.split("_")[0]
+
+
+def vocabulary(mode: Mode) -> int:
+    if mode.name == REDSHIFT:
+        return MODALITY_INFO["tok_z"]["vocab_size"]
+    token = "tok_image" if kind(mode) == "image" else "tok_spectrum_desi"
+    return MODALITY_INFO[token]["vocab_size"]
+
+
 class Current:
     def __init__(
         self,
@@ -28,7 +41,7 @@ class Current:
         mean: torch.Tensor | None = None,
         directions: torch.Tensor | None = None,
     ) -> None:
-        self.vocabulary = mode.vocabulary
+        self.vocabulary = vocabulary(mode)
         self.kind = kind(mode)
         self.mean = mean
         self.directions = directions

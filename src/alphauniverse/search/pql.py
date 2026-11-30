@@ -136,7 +136,6 @@ class Results(NamedTuple):
     scores: np.ndarray
     similarity: np.ndarray
     sums: dict[str, np.ndarray]
-    similarities: dict[str, np.ndarray]
     predicted: list[list[str]]
     maps: dict[str, np.ndarray]
     positions: dict[str, np.ndarray]
@@ -369,13 +368,6 @@ def sums(
     }
 
 
-def selected_forms(
-    query: Query,
-) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
-    selected = selection(query)
-    return selected, query_forms(row(query.galaxy), selected)
-
-
 def combine(totals: dict[str, np.ndarray]) -> np.ndarray:
     if len(totals) == 1:
         return next(iter(totals.values()))
@@ -446,13 +438,6 @@ def positional_slots(
     selected: dict[str, np.ndarray], anywhere: tuple[str, ...]
 ) -> dict[str, np.ndarray]:
     return {mode: selected[mode] for mode in anywhere}
-
-
-def scores(query: Selection) -> np.ndarray:
-    selected = selection(query)
-    return combine(
-        mode_totals(query.galaxy, selected, positional_slots(selected, query.anywhere))
-    )
 
 
 def columns(selected: dict[str, np.ndarray]) -> np.ndarray:
@@ -560,7 +545,7 @@ def predicted(modes: Iterable[str], galaxies: np.ndarray) -> list[list[str]]:
 
 
 def ranked(
-    scored: np.ndarray, galaxy: int, matches: int, required: Iterable[str] = ()
+    scored: np.ndarray, galaxy: int, matches: int, required: Iterable[str]
 ) -> np.ndarray:
     order = np.argsort(-scored, kind="stable")
     kept = order != galaxy
@@ -589,7 +574,6 @@ def search(query: Query) -> Results:
         scored[galaxies],
         similarity(shares)[galaxies],
         {mode: values[galaxies] for mode, values in totals.items()},
-        {mode: np.exp(values[galaxies]) for mode, values in shares.items()},
         predicted(selected, galaxies),
         maps(forms, peaks, rows) | shown,
         positions,

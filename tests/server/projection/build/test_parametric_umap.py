@@ -7,10 +7,12 @@ import pyarrow.parquet as pq
 import pytest
 
 from alphauniverse import config
-from alphauniverse.config import artifact, galaxy_count
-from alphauniverse.encoding.store import stream
+from alphauniverse.config import galaxy_count
 from scripts.fixture import build, forget, identifiers
+from server import config as server_config
+from server.config import server_artifact
 from server.projection.build import parametric_umap as umap_module
+from server.projection.build.parametric_umap import stream
 
 GALAXIES = 4
 PROJECTIONS = ("mean_points", "full_points")
@@ -21,7 +23,9 @@ def runs(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> Iterator[list[dict[str, pa.Table]]]:
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(config, "BUILD_DIR", tmp_path_factory.mktemp("umap"))
+        directory = tmp_path_factory.mktemp("umap")
+        patch.setattr(config, "BUILD_DIR", directory)
+        patch.setattr(server_config, "SERVER_DIR", directory)
         patch.setattr(umap_module, "WANDB_MODE", "disabled")
         patch.setattr(umap_module, "EPOCHS", 1)
         try:
@@ -29,10 +33,10 @@ def runs(
             tables = []
             for _ in range(2):
                 for role in PROJECTIONS:
-                    artifact(role).unlink()
+                    server_artifact(role).unlink()
                 umap_module.generate_projections()
                 tables.append(
-                    {role: pq.read_table(artifact(role)) for role in PROJECTIONS}
+                    {role: pq.read_table(server_artifact(role)) for role in PROJECTIONS}
                 )
             yield tables
         finally:

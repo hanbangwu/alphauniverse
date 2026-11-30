@@ -20,7 +20,7 @@ from alphauniverse.config import (
 )
 from alphauniverse.encoding import store as encoding
 from alphauniverse.encoding.store import rows
-from alphauniverse.text_search.build import alignment, text_views
+from alphauniverse.text_search.build import text_views
 
 
 def test_observed_view_types_are_drawn_only_for_galaxies_observed_in_the_mode(
@@ -95,7 +95,6 @@ def rendered(tree: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> lis
         return [f"{view_type} {galaxy} {rng.random()}" for galaxy in galaxies]
 
     rows = Dataset.from_dict({"galaxy": list(range(galaxy_count()))})
-    monkeypatch.setattr(alignment, "dataset", lambda: rows)
     monkeypatch.setattr(text_views, "dataset", lambda: rows)
     monkeypatch.setattr(text_views, "documents", documents)
     monkeypatch.setattr(text_views, "text_model", Encoder)
@@ -106,15 +105,16 @@ def rendered(tree: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> lis
 
 
 def test_text_views_resume_without_redrawing_the_parts_already_written(
-    rendered: list[int], tmp_path: Path
+    rendered: list[int], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     folder = tmp_path / "text_views"
+    monkeypatch.setattr(text_views, "TEXT_VIEW_PARTS", 2)
 
-    text_views.generate_text_views(2)
+    text_views.generate_text_views()
     written = pq.read_table(folder)
     (folder / "part-00001.parquet").unlink()
     rendered.clear()
-    text_views.generate_text_views(2)
+    text_views.generate_text_views()
 
     assert sum(rendered) == 6
     assert pq.read_table(folder).equals(written)
@@ -122,9 +122,11 @@ def test_text_views_resume_without_redrawing_the_parts_already_written(
 
 
 def test_held_out_views_are_every_view_type_each_chosen_held_out_galaxy_has(
-    rendered: list[int], tmp_path: Path
+    rendered: list[int], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    text_views.generate_text_views(0)
+    monkeypatch.setattr(text_views, "TEXT_VIEW_PARTS", 0)
+
+    text_views.generate_text_views()
 
     found = pq.read_table(tmp_path / "text_views_held_out")
     owners = rows(found.column("object_id"))

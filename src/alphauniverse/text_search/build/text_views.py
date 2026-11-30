@@ -10,6 +10,7 @@ import PIL.Image
 import pyarrow as pa
 import pyarrow.parquet as pq
 from astropy.convolution import Gaussian1DKernel, convolve
+from sklearn.model_selection import train_test_split
 from tqdm import tqdm
 
 from alphauniverse.config import (
@@ -19,13 +20,13 @@ from alphauniverse.config import (
     LS_TABLE_COLUMNS,
     MODE_SURVEYS,
     MODES,
-    PARTS_PER_ROUND,
     PLOT_INCHES,
     PROTOTYPE_HELD_OUT,
     REDSHIFT,
     SEED,
     SPECTRUM_MODES,
     TABLE_MODES,
+    TEXT_VIEW_PARTS,
     TEXT_VIEWS,
     TEXT_VIEWS_HELD_OUT,
     TOKEN_SURVEYS,
@@ -42,7 +43,6 @@ from alphauniverse.encoding import store as encoding
 from alphauniverse.predictions import store as predictions
 from alphauniverse.predictions.build import aion_predictions
 from alphauniverse.predictions.build.observations import table_values
-from alphauniverse.text_search.build import alignment
 from alphauniverse.text_search.text_search import text_model
 
 SAMPLE_WEIGHTS = {mode: 8 if mode in TABLE_MODES else 4 for mode in MODES}
@@ -56,12 +56,15 @@ FLUX_PERCENTILES = (0.5, 99.9)
 FLUX_PADDING = 0.1
 PLOTTERS = 15
 HELD_OUT_GALAXIES = 500
+VALIDATION = 0.3
 
 
 def held_out() -> np.ndarray:
     galaxies = np.arange(len(dataset()))
-    split = alignment.held_out(galaxies).cpu().numpy()
-    return galaxies[split | np.isin(galaxies, PROTOTYPE_HELD_OUT)]
+    _, validation = train_test_split(galaxies, test_size=VALIDATION, random_state=SEED)
+    return galaxies[
+        np.isin(galaxies, validation) | np.isin(galaxies, PROTOTYPE_HELD_OUT)
+    ]
 
 
 def training() -> np.ndarray:
@@ -269,7 +272,6 @@ def part(
         {
             "object_id": encoding.object_ids().take(owners),
             "view_type": view_types,
-            "round": np.full(VIEWS_PER_PART, index // PARTS_PER_ROUND),
             "embedding": embedded(owners, view_types, rng, pool),
         },
         schema=TEXT_VIEWS,
@@ -306,12 +308,12 @@ def written(path: Path, table: Callable[[], pa.Table]) -> None:
         hidden.rename(path)
 
 
-def generate_text_views(parts: int) -> None:
+def generate_text_views() -> None:
     artifact("text_views").mkdir(exist_ok=True)
     galaxies = training()
     found = weights(galaxies)
     context = multiprocessing.get_context("spawn")
     with ProcessPoolExecutor(PLOTTERS, mp_context=context) as pool:
         written(artifact("text_views_held_out"), partial(held_out_views, pool))
-        for index in tqdm(range(parts), desc="text views"):
+        for index in tqdm(range(TEXT_VIEW_PARTS), desc="text views"):
             written(part_path(index), partial(part, index, galaxies, found, pool))

@@ -27,7 +27,9 @@ from alphauniverse.dataset.dataset import usable
 from alphauniverse.encoding.store import tokens
 from alphauniverse.predictions.build import aion_predictions, observations
 from benchmarks.common import environment, git, memory
+from benchmarks.library.predictions.build import observations as benchmark_observations
 from modal_app import CACHE_PATH, build_image, cache_volume
+from server.projection.build import properties
 
 app = modal.App("alphauniverse-aion_prediction-quality")
 image = build_image.add_local_python_source("modal_app")
@@ -124,7 +126,7 @@ def image_quality(mode: str, survey: str) -> dict[str, Any]:
     chi2 = {model: np.empty(len(galaxies)) for model in MODELS}
     for start in tqdm(range(0, len(galaxies), BATCH), desc=mode):
         part = galaxies[start : start + BATCH]
-        flux, ivar = observations.images(survey, part)
+        flux, ivar = benchmark_observations.images(survey, part)
         codes = torch.from_numpy(own_codes(mode, part, 0, LegacySurveyImage.num_tokens))
         models = {
             "aion_prediction": stored[part],
@@ -165,7 +167,7 @@ def spectrum_quality(mode: str, survey: str) -> dict[str, Any]:
     snr = np.full(len(galaxies), np.nan)
     for start in tqdm(range(0, len(galaxies), BATCH), desc=mode):
         part = galaxies[start : start + BATCH]
-        spectra = observations.spectra(survey, part)
+        spectra = properties.spectra(survey, part)
         codes = torch.from_numpy(own_codes(mode, part, 1, DESISpectrum.num_tokens - 1))
         models = {
             "aion_prediction": stored[part],
@@ -175,7 +177,7 @@ def spectrum_quality(mode: str, survey: str) -> dict[str, Any]:
             "null": np.broadcast_to(null, (len(part), len(null))),
         }
         for row, measured in enumerate(observations.redshift_rows(part)):
-            wavelength, flux, ivar = observations.samples(spectra, row)
+            wavelength, flux, ivar = properties.valid_samples(spectra, row)
             if len(flux) < 2:
                 continue
             snr[start + row] = np.median(flux * np.sqrt(ivar))

@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from alphauniverse.config import MODES, ModeName
 from alphauniverse.encoding.store import object_ids
-from alphauniverse.text_search.text_search import TextQuery, embed_queries, text_search
+from alphauniverse.text_search.text_search import TextQuery, embed_query, text_search
 from server.responses import ECSV, RevalidatedRoute
 from server.text_search.export import text_search_ecsv
 
@@ -21,14 +21,14 @@ class TextMatches(BaseModel):
     contributions: dict[ModeName, list[float]]
 
 
-def query_embedder() -> Callable[[list[str]], np.ndarray]:
-    return embed_queries
+def query_embedder() -> Callable[[str], np.ndarray]:
+    return embed_query
 
 
 @router.get("/search/text")
 def get_text_search(
     query: Annotated[TextQuery, Query()],
-    embed: Annotated[Callable[[list[str]], np.ndarray], Depends(query_embedder)],
+    embed: Annotated[Callable[[str], np.ndarray], Depends(query_embedder)],
 ) -> TextMatches:
     found = text_search(query, embed)
     return TextMatches(
@@ -45,7 +45,7 @@ def get_text_search(
 )
 def get_text_search_download(
     query: Annotated[TextQuery, Query()],
-    embed: Annotated[Callable[[list[str]], np.ndarray], Depends(query_embedder)],
+    embed: Annotated[Callable[[str], np.ndarray], Depends(query_embedder)],
 ) -> Response:
     found = text_search(query, embed)
     return Response(

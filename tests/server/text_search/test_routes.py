@@ -15,7 +15,7 @@ from server.text_search.routes import query_embedder
 def test_text_search_download_is_ecsv_with_each_match_and_its_query(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    query = np.random.default_rng(0).standard_normal((1, WEMM_DIM)).astype(np.float32)
+    query = np.random.default_rng(0).standard_normal(WEMM_DIM).astype(np.float32)
     monkeypatch.setitem(
         client.app.dependency_overrides, query_embedder, lambda: lambda _: query
     )
@@ -35,7 +35,7 @@ def test_text_search_download_is_ecsv_with_each_match_and_its_query(
 def test_text_search_returns_each_match_with_its_contribution_from_every_mode(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    query = np.random.default_rng(0).standard_normal((1, WEMM_DIM)).astype(np.float32)
+    query = np.random.default_rng(0).standard_normal(WEMM_DIM).astype(np.float32)
     monkeypatch.setitem(
         client.app.dependency_overrides, query_embedder, lambda: lambda _: query
     )

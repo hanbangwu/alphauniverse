@@ -78,6 +78,7 @@ uv run --group docs make -C docs html
 - No linter-ignore rules, except excluding generated or vendored paths and settings a tool's documentation recommends.
 - Do not add comments (leave ones from generated, vendored, or scaffold files alone). Only library functions and classes get docstrings.
 - Maximize usage of OpenAPI. If it exists on both the backend and the web, it goes in OpenAPI.
+- Library code should not contain code that only tests and benchmarks use. This rule applies even at the expense of performance. A build's own diagnostics (_e.g._ Weights & Biases logging) remain part of the library as appropriate. A test or benchmark should conform to and act on the library's behavior, never the other way around.
 
 ### Modal
 

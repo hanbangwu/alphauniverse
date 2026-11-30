@@ -37,25 +37,16 @@ def embedding(gram: torch.Tensor) -> dict[str, torch.Tensor]:
         "queries": matrix @ right / scale,
         "galleries": right * scale,
         "offsets": gram.mean(dim=0),
-        "self_scores": gram.diagonal(),
         "singular_values": singular_values,
     }
 
 
-def query_vectors(rows: torch.Tensor, found: dict[str, torch.Tensor]) -> torch.Tensor:
-    offsets, galleries = found["offsets"], found["galleries"]
-    matrix = rows - rows.mean(dim=1, keepdim=True) - offsets + offsets.mean()
-    singular_values = found["singular_values"][: galleries.shape[1]].to(galleries)
-    return matrix @ (galleries / singular_values)
-
-
-def saved(role: str, found: dict[str, torch.Tensor], **extra: np.ndarray) -> None:
+def saved(role: str, found: dict[str, torch.Tensor]) -> None:
     singular_values = found.pop("singular_values")
     np.savez(
         artifact(role),
         singular_values=singular_values.cpu().numpy(),
         **{part: values.float().cpu().numpy() for part, values in found.items()},
-        **extra,
     )
 
 

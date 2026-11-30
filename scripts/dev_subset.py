@@ -10,9 +10,10 @@ import pyarrow.dataset as ds
 import pyarrow.parquet as pq
 from modal.volume import FileEntryType
 
-from alphauniverse.config import ARTIFACTS, BUILD_DIR, MODES, OBJECT_ID, SEED, artifact
+from alphauniverse.config import ARTIFACTS, BUILD_DIR, OBJECT_ID, SEED, artifact
 from alphauniverse.dataset.dataset import dataset
 from modal_app import CACHE_PATH, build_image, cache_volume
+from server.config import SERVER_ARTIFACTS, server_artifact
 
 FOLDER = ".dev_subset"
 GALAXIES = 128
@@ -29,41 +30,22 @@ app = modal.App("alphauniverse-dev-subset")
 image = build_image.add_local_python_source("modal_app")
 
 
-def table(role: str, kept_ids: pa.Array, target: Path) -> None:
-    found = ds.dataset(artifact(role), format=ARTIFACTS[role])
+def table(source: Path, kind: str, kept_ids: pa.Array, target: Path) -> None:
+    found = ds.dataset(source, format=kind)
     kept = found.to_table(filter=pc.field("object_id").isin(kept_ids))
-    if ARTIFACTS[role] == "arrow":
+    if kind == "arrow":
         with pa.ipc.new_file(target, found.schema) as writer:
             writer.write_table(kept)
-    elif artifact(role).is_dir():
+    elif source.is_dir():
         target.mkdir()
         pq.write_table(kept, target / "part-00000.parquet")
     else:
         pq.write_table(kept, target)
 
 
-def references(rows: np.ndarray, target: Path) -> dict[str, np.ndarray]:
-    with np.load(artifact("observed_reference")) as found:
-        values = dict(found)
-    columns = {}
-    for mode in MODES:
-        galleries = values[f"{mode}_galleries"]
-        kept = np.isin(galleries, rows)
-        columns[mode] = np.flatnonzero(kept)
-        values[f"{mode}_galleries"] = np.searchsorted(rows, galleries[kept])
-        for part in ("saturation", "amplitudes"):
-            if f"{mode}_{part}" in values:
-                values[f"{mode}_{part}"] = values[f"{mode}_{part}"][kept]
-    np.savez(target, **values)
-    return columns
-
-
-def matrix(role: str, rows: np.ndarray, columns: dict[str, np.ndarray]) -> np.ndarray:
-    found = np.load(artifact(role), mmap_mode="r")
-    if role.startswith("data_gram_"):
-        mode = role.removeprefix("data_gram_").removesuffix("_anywhere")
-        return found[np.ix_(rows, columns[mode])]
-    if role.startswith(("token_gram_", "aion_prediction_gram_")):
+def matrix(role: str, source: Path, rows: np.ndarray) -> np.ndarray:
+    found = np.load(source, mmap_mode="r")
+    if role.startswith("token_gram_"):
         return found[np.ix_(rows, rows)]
     return found[rows]
 
@@ -79,16 +61,18 @@ def cut(galaxies: int) -> None:
     )
     everyone.select(rows).save_to_disk(target / "dataset")
     kept_ids = everyone.data.column(OBJECT_ID).combine_chunks().take(rows)
-    columns = references(rows, target / artifact("observed_reference").name)
-    for role, kind in ARTIFACTS.items():
-        source, written = artifact(role), target / artifact(role).name
+    sources = {role: artifact(role) for role in ARTIFACTS} | {
+        role: server_artifact(role) for role in SERVER_ARTIFACTS
+    }
+    for role, source in sources.items():
+        kind, written = source.suffix[1:], target / source.name
         if role in COPIED:
             shutil.copy(source, written)
         elif kind in ("arrow", "parquet"):
-            table(role, kept_ids, written)
+            table(source, kind, kept_ids, written)
         elif kind == "npy":
-            np.save(written, matrix(role, rows, columns))
-        elif role != "observed_reference":
+            np.save(written, matrix(role, source, rows))
+        else:
             with np.load(source) as found:
                 np.savez(
                     written,

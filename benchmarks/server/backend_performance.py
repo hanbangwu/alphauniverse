@@ -12,7 +12,7 @@ import numpy as np
 import pyarrow.compute as pc
 from aion.modalities import LegacySurveyImage
 
-from alphauniverse.config import DATASET_REVISION, MODES, SPECTRUM_SURVEY, galaxy_count
+from alphauniverse.config import DATASET_REVISION, MODES, galaxy_count
 from alphauniverse.encoding.store import source
 from benchmarks.common import (
     IMAGE_TOKENS,
@@ -23,6 +23,7 @@ from benchmarks.common import (
     summary,
 )
 from modal_app import CACHE_PATH, app, cache_volume, fastapi_app, serving_image
+from server.config import SPECTRUM_SURVEY
 
 image = serving_image.add_local_python_source("modal_app")
 

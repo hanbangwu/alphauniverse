@@ -15,11 +15,11 @@ from alphauniverse.config import (
     DATASET_SDSS_SUFFIX,
     HSC_TABLE_COLUMNS,
     REDSHIFT,
-    REDSHIFT_TABLE_VALUE,
     TOKEN_SURVEYS,
     artifact,
 )
 from alphauniverse.search import pql
+from server.config import REDSHIFT_TABLE_VALUE
 from server.dataset import dataset as dataset_module
 from server.dataset.dataset import table_columns
 

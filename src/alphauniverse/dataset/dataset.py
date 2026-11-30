@@ -5,7 +5,6 @@ import numpy as np
 import PIL.Image
 import pyarrow as pa
 from aion.fourm.modality_info import MODALITY_INFO
-from astropy.convolution import Gaussian1DKernel, convolve
 from datasets import Dataset, load_dataset, load_from_disk
 
 from alphauniverse.config import (
@@ -18,7 +17,6 @@ from alphauniverse.config import (
     LS_ZERO_POINT,
     REDSHIFT_COLUMNS,
     REDSHIFT_LIMIT,
-    SPECTRUM_SMOOTHING_SIGMA,
     TOKEN_SURVEYS,
     ImageSurvey,
     SpectrumSurvey,
@@ -110,17 +108,6 @@ def samples(cell: pa.StructScalar) -> dict[str, np.ndarray]:
     kept = wavelength > 0
     flux = np.where(np.asarray(cell["mask"].values), np.nan, flux)
     return {"wavelength": wavelength[kept], "flux": flux[kept]}
-
-
-def smoothed(flux: np.ndarray) -> np.ndarray:
-    return convolve(flux, Gaussian1DKernel(SPECTRUM_SMOOTHING_SIGMA), preserve_nan=True)
-
-
-def spectrum(galaxy: int, survey: SpectrumSurvey) -> pa.Table | None:
-    cell = dataset().data.column(TOKEN_SURVEYS[survey])[galaxy]
-    if not cell.is_valid:
-        return None
-    return pa.table(samples(cell))
 
 
 def usable(redshift: float | None, warning: bool | None) -> bool:

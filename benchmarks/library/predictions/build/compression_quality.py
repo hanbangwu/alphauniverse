@@ -18,7 +18,6 @@ from alphauniverse.config import (
     STORE_COLUMNS,
     galaxy_count,
 )
-from alphauniverse.dataset.dataset import spectrum
 from alphauniverse.encoding import store as encoding
 from alphauniverse.encoding.store import tokens
 from alphauniverse.predictions import store as predictions
@@ -32,6 +31,7 @@ from benchmarks.common import (
 )
 from benchmarks.library.predictions.build import compression
 from modal_app import CACHE_PATH, build_image, cache_volume
+from server.dataset.dataset import spectrum
 
 app = modal.App("alphauniverse-compression-quality")
 image = build_image.add_local_python_source("modal_app")
@@ -64,10 +64,14 @@ def draw(sample: int) -> np.ndarray:
     return np.sort(chosen)
 
 
+def distributions(predicted: dict[str, np.ndarray], mode: Mode) -> np.ndarray:
+    return np.concatenate([predicted[key] for key in mode.keys])
+
+
 def predict(galaxies: np.ndarray, mode: Mode, hidden: bool = False) -> np.ndarray:
     rows = tokens().select(STORE_COLUMNS).take(galaxies).to_pylist()
     found = np.empty(
-        (len(galaxies), slot_count(mode), mode.vocabulary),
+        (len(galaxies), slot_count(mode), compression.vocabulary(mode)),
         dtype=np.float16 if kind(mode) == "image" else np.float32,
     )
     targets = {key: mode.positions for key in mode.keys}
@@ -76,7 +80,7 @@ def predict(galaxies: np.ndarray, mode: Mode, hidden: bool = False) -> np.ndarra
         if hidden:
             for key in mode.keys:
                 context.pop(key, None)
-        found[position] = predictions_module.distributions(
+        found[position] = distributions(
             predictions_module.predictions(context, targets), mode
         )
     return found
@@ -100,7 +104,9 @@ def selections(
             "all": np.arange(slots),
         }
     if kind(mode) == "spectrum":
-        wavelength = spectrum(galaxy, mode.survey).column("wavelength").to_numpy()
+        wavelength = (
+            spectrum(galaxy, compression.survey(mode)).column("wavelength").to_numpy()
+        )
         seen = observed_spectrum_tokens(wavelength)
         start = int(rng.integers(max(len(seen) - WINDOW, 0) + 1))
         return {
@@ -322,7 +328,7 @@ def measure(name: str, sample: int, queries: int) -> dict[str, Any]:
     device = config.device()
     galaxies = draw(sample)
     gallery = predict(galaxies, mode)
-    seen = np.flatnonzero(encoding.observed(mode.survey)[galaxies])
+    seen = np.flatnonzero(encoding.observed(compression.survey(mode))[galaxies])
     rng = np.random.default_rng([SEED, predictions_module.MODES.index(mode)])
     picked = np.sort(rng.choice(seen, min(queries, len(seen)), replace=False))
     unseen = predict(galaxies[picked], mode, hidden=True)
@@ -342,7 +348,7 @@ def measure(name: str, sample: int, queries: int) -> dict[str, Any]:
     basis = (
         [
             torch.from_numpy(array).to(device)
-            for array in predictions.prediction_basis()[mode.survey]
+            for array in predictions.prediction_basis()[compression.survey(mode)]
         ]
         if kind(mode) == "spectrum"
         else []

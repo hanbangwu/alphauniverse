@@ -1,7 +1,8 @@
 from pathlib import Path
 
-from alphauniverse.config import MAPS, MODES, galaxy_count
+from alphauniverse.config import MODES, galaxy_count
 from alphauniverse.search import pql
+from server.config import MAPS
 from server.projection.build import maps
 
 NEIGHBORS = 5

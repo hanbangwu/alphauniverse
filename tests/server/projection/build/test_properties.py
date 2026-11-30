@@ -9,14 +9,13 @@ from datasets import Dataset
 from alphauniverse.config import (
     DATASET_LS_SUFFIX,
     LS_ZERO_POINT,
-    PROBED,
-    PROPERTIES,
     REDSHIFT,
     REDSHIFT_COLUMNS,
     TOKEN_SURVEYS,
     artifact,
 )
 from alphauniverse.predictions.build import aion_predictions, observations
+from server.config import CENTRAL, PROBED, PROPERTIES, server_artifact
 from server.projection.build import properties
 
 LABELED = 30
@@ -48,8 +47,7 @@ def test_a_redshift_bin_s_probability_spreads_from_the_bin_below_to_its_value() 
     )
 
     lower, upper = (
-        properties.spread_quantiles(probabilities, values, share)
-        for share in aion_predictions.CENTRAL
+        properties.spread_quantiles(probabilities, values, share) for share in CENTRAL
     )
 
     np.testing.assert_allclose(lower, [0.116, 0.132, 0.116], rtol=1e-6)
@@ -99,6 +97,7 @@ def test_properties_hold_each_measured_value_and_a_prediction_for_every_galaxy(
         }
     )
     monkeypatch.setattr(observations, "dataset", lambda: rows)
+    monkeypatch.setattr(properties, "dataset", lambda: rows)
     bins = {
         REDSHIFT: np.linspace(
             0.01, 6, MODALITY_INFO["tok_z"]["vocab_size"], dtype=np.float32
@@ -111,7 +110,7 @@ def test_properties_hold_each_measured_value_and_a_prediction_for_every_galaxy(
 
     properties.generate_properties()
 
-    table = pq.read_table(artifact("properties"))
+    table = pq.read_table(server_artifact("properties"))
     found = {name: table.column(name).to_numpy() for name in PROPERTIES.names}
     np.testing.assert_array_equal(
         found[f"{REDSHIFT}_measured"], redshift.astype(np.float32)
