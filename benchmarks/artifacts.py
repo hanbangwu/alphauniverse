@@ -1,35 +1,23 @@
 from pathlib import Path
 
 import numpy as np
-import pyarrow as pa
 import torch
 from safetensors import safe_open
 from safetensors.numpy import load_file
 
 from alphauniverse import config
 from alphauniverse.config import (
-    AION_EMBEDDING_DIM,
     GRAM_NAMES,
-    WEMM_DIM,
     artifact,
     device,
 )
 
 BENCHMARK_ARTIFACTS: dict[str, str] = {
-    "pairs_image": "parquet",
-    "pairs_spectrum": "parquet",
     **{f"data_gram_{name}": "npy" for name in GRAM_NAMES},
     **{f"aion_prediction_gram_{name}": "npy" for name in GRAM_NAMES},
     "observed_reference": "npz",
     **{f"aion_prediction_embedding_{name}": "npz" for name in GRAM_NAMES},
 }
-PAIRS = pa.schema(
-    [
-        pa.field("object_id", pa.string(), nullable=False),
-        pa.field("aion", pa.list_(pa.float32(), AION_EMBEDDING_DIM)),
-        pa.field("wemm", pa.list_(pa.float32(), WEMM_DIM)),
-    ]
-)
 LOAD_BATCH = 1024
 
 

@@ -21,5 +21,3 @@ A mode's :term:`contribution` to a match is its Shapley value in the galaxy's le
    \phi_m(g \mid t) = \frac{1}{26} \sum_{k \ni m} \frac{(\bar e_{g,k} - \langle \bar e_k \rangle) \cdot \tilde t}{|M_k|},
 
 with :math:`M_k` the modes of view type :math:`k`, one for a single mode's type, and :math:`\langle \bar e_k \rangle` its mean over all galaxies. The contributions sum to the lead.
-
-:doc:`/dev/benchmarks` measures how well these rankings recover measured properties, against WeMM-Embedding's own embeddings of the observed image and spectrum.

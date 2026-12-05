@@ -14,19 +14,11 @@
 ```python
 import alphauniverse
 
-found = alphauniverse.search_by_text("a spiral galaxy with a bright bar")
+text_search_results = alphauniverse.search_by_text("a spiral galaxy with a bright bar")
 ```
 
 See the [library docs](docs/library/index.rst) for installing it and the data it reads.
 
 ## Web
 
-The [**website**](https://alphauniverse.aiforscientists.org) is a GUI for alphaUniverse with a [Legacy Survey](https://www.legacysurvey.org/viewer)-style sky view, parametric UMAP of AION embeddings, and data exports.
-
-Run the website locally with [uv](https://docs.astral.sh/uv/) and [bun](https://bun.sh):
-
-```sh
-uv run hf download hanbangwu/alphauniverse --repo-type dataset --local-dir artifacts  # download data products
-ACCESS_PASSWORD=local uv run fastapi dev server/main.py                               # start server
-cd web && bun install && bun run dev                                                  # start web app
-```
+The [**website**](https://alphauniverse.aiforscientists.org), built on the library in [`alphauniverse-web`](https://github.com/hanbangwu/alphauniverse-web), is a GUI for alphaUniverse with a [Legacy Survey](https://www.legacysurvey.org/viewer)-style sky view, parametric UMAP of AION embeddings, and data exports.

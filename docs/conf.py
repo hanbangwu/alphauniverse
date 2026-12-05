@@ -31,7 +31,6 @@ extensions = [
     "sphinx.ext.napoleon",
     "bokeh.sphinxext.bokeh_plot",
     "sphinxcontrib.bibtex",
-    "sphinxcontrib.openapi",
 ]
 
 round_brackets = partial(BracketStyle, left="(", right=")")

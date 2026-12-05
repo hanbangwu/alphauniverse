@@ -1,6 +1,5 @@
 __pycache__
 .cache
-artifacts
 .fixtures
 wandb
 .DS_Store

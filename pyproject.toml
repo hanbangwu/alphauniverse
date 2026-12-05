@@ -45,28 +45,14 @@ requires = ["uv_build>=0.13.8,<0.14.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
-dev = [
-    { include-group = "server" },
-    "httpx>=0.28.1",
-    "import-linter>=2.16",
-    "pytest>=9.1.1",
-    "ruff>=0.16.10",
-    "threadpoolctl>=3.7.0",
-]
-server = ["alphauniverse[text]", "fastapi[standard]>=0.142.2", "modal>=1.6.1"]
-build = [
-    { include-group = "server" },
-    "alphauniverse[build]",
-    "scipy>=1.18.1",
-    "umap-learn>=0.5.12",
-]
+dev = ["modal>=1.6.1", "pytest>=9.1.1", "ruff>=0.16.10", "threadpoolctl>=3.7.0"]
+build = ["alphauniverse[build]", "scipy>=1.18.1"]
 dataset = ["dask[distributed]>=2026.8.0", "lsdb>=0.11.0"]
 docs = [
     "bokeh>=3.10.0",
     "furo>=2025.12.19",
     "sphinx>=9.1.0",
     "sphinxcontrib-bibtex>=2.7.0",
-    "sphinxcontrib-openapi>=0.10.0",
 ]
 
 [tool.pytest.ini_options]
@@ -82,28 +68,6 @@ norecursedirs = [
     "node_modules",
     "venv",
     "{arch}",
-]
-
-[tool.importlinter]
-root_packages = ["alphauniverse", "server"]
-include_external_packages = true
-
-[[tool.importlinter.contracts]]
-name = "The server imports no build code"
-type = "forbidden"
-source_modules = ["server.main"]
-forbidden_modules = [
-    "alphauniverse.build",
-    "alphauniverse.*.build",
-    "server.*.build",
-    "fla",
-    "kernels",
-    "matplotlib",
-    "scipy",
-    "sklearn",
-    "torchvision",
-    "umap",
-    "wandb",
 ]
 
 [tool.pyright]

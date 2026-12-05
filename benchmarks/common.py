@@ -15,25 +15,20 @@ from threadpoolctl import threadpool_info
 
 from alphauniverse.config import (
     AION_SPECTRUM_ORIGIN,
+    AION_SPECTRUM_PIXEL,
     DATASET_DESI_SUFFIX,
     DATASET_SDSS_SUFFIX,
     SPECTRUM_MODES,
     TOKEN_GRAMS,
+    TOKEN_SURVEYS,
+    SpectrumSurvey,
     galaxy_count,
 )
-from alphauniverse.dataset.dataset import dataset
+from alphauniverse.dataset.dataset import dataset, samples
 from alphauniverse.encoding import store as encoding
 from alphauniverse.search import pql
-from modal_app import (
-    SERVING_CPU,
-    SERVING_MAX_CONTAINERS,
-    SERVING_MAX_INPUTS,
-    SERVING_MEMORY,
-    SERVING_SCALEDOWN_WINDOW,
-)
-from server.config import AION_SPECTRUM_TOKEN_WIDTH
-from server.dataset.dataset import spectrum
 
+AION_SPECTRUM_TOKEN_WIDTH = 32 * AION_SPECTRUM_PIXEL
 IMAGE_TOKENS = 4
 SPECTRUM_TOKENS = 4
 TABLE_VALUES = 4
@@ -107,6 +102,13 @@ def redshifts() -> np.ndarray:
     )
 
 
+def spectrum(galaxy: int, survey: SpectrumSurvey) -> pa.Table | None:
+    cell = dataset().data.column(TOKEN_SURVEYS[survey])[galaxy]
+    if not cell.is_valid:
+        return None
+    return pa.table(samples(cell))
+
+
 def wavelength(galaxy: int) -> np.ndarray:
     tables = (spectrum(galaxy, survey) for survey in SPECTRUM_MODES.values())
     found = next(table for table in tables if table is not None)
@@ -119,16 +121,6 @@ def observed_spectrum_tokens(wavelength: np.ndarray) -> np.ndarray:
         / AION_SPECTRUM_TOKEN_WIDTH
     ).astype(int)
     return np.arange(max(first, 0), min(last, DESISpectrum.num_tokens - 2) + 1)
-
-
-def server() -> dict[str, Any]:
-    return {
-        "cpu": SERVING_CPU,
-        "memory_mb": SERVING_MEMORY,
-        "max_inputs": SERVING_MAX_INPUTS,
-        "max_containers": SERVING_MAX_CONTAINERS,
-        "scaledown_window_s": SERVING_SCALEDOWN_WINDOW,
-    }
 
 
 def environment() -> dict[str, Any]:

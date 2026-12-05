@@ -5,7 +5,6 @@ from pathlib import Path
 
 import numpy as np
 import pyarrow as pa
-import pyarrow.parquet as pq
 from aion.fourm.modality_info import MODALITY_INFO
 from aion.modalities import DESISpectrum, LegacySurveyImage
 from datasets import Dataset, Features, Sequence, Value
@@ -62,7 +61,6 @@ from alphauniverse.predictions.store import (
 from alphauniverse.predictions.whole_mode import stored
 from alphauniverse.search.pql import agreements, basket_sum, sampled
 from alphauniverse.text_search.text_search import text_vectors
-from server.config import MAPS, PROBED, PROPERTIES, points, server_artifact
 
 TOKENS: dict[str, int] = {
     "ls": LegacySurveyImage.num_tokens + 12,
@@ -405,31 +403,6 @@ def _text_vectors(rng: np.random.Generator, galaxies: int) -> None:
     )
 
 
-def _project(basis: np.ndarray, rows: np.ndarray) -> np.ndarray:
-    return rows / np.linalg.norm(rows, axis=-1, keepdims=True) @ basis
-
-
-def _properties(rng: np.random.Generator, galaxies: int) -> pa.Table:
-    measured = {
-        f"{label}_measured": np.arange(galaxies) % 3 != 0 for label in PROBED
-    } | {
-        f"{REDSHIFT}_measured": np.array(
-            [covered(REDSHIFT, galaxy) for galaxy in range(galaxies)]
-        )
-    }
-    return pa.table(
-        {"object_id": identifiers(galaxies)}
-        | {
-            name: pa.array(
-                rng.random(galaxies, np.float32),
-                mask=~measured.get(name, np.ones(galaxies, dtype=bool)),
-            )
-            for name in PROPERTIES.names[1:]
-        },
-        schema=PROPERTIES,
-    )
-
-
 def _token_embeddings(rng: np.random.Generator, galaxies: int) -> None:
     for name in GRAM_NAMES:
         save_file(
@@ -480,43 +453,12 @@ def build(galaxies: int) -> Path:
 
     embeddings, token_cells = _cells(rng, centers, galaxies)
 
-    rows = pa.array(identifiers(galaxies))
-
     _store("encoded", embeddings, galaxies)
     _store("tokens", token_cells, galaxies)
-
-    anchors = np.stack(
-        [np.asarray(cell, dtype=np.float32) for cell in embeddings["ls"]]
-    )
-    basis = rng.standard_normal((AION_EMBEDDING_DIM, 2)).astype(np.float32)
-
-    pq.write_table(
-        points(rows, _project(basis, anchors.mean(axis=1))),
-        server_artifact("mean_points"),
-        compression="zstd",
-    )
-
-    for name in MAPS:
-        pq.write_table(
-            points(rows, rng.standard_normal((galaxies, 2)).astype(np.float32)),
-            server_artifact(f"{name}_points"),
-            compression="zstd",
-        )
-
-    owner = np.repeat(np.arange(galaxies), anchors.shape[1])
-    pq.write_table(
-        points(
-            rows.take(owner),
-            _project(basis, anchors.reshape(-1, AION_EMBEDDING_DIM)),
-        ),
-        server_artifact("full_points"),
-        compression="zstd",
-    )
 
     _predictions(rng, galaxies)
     made = _aion_predictions(rng, galaxies)
     _dataset(rng, galaxies, made)
-    pq.write_table(_properties(rng, galaxies), server_artifact("properties"))
     _token_embeddings(rng, galaxies)
     generate_token_search()
     _text_views(rng, galaxies)

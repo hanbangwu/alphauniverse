@@ -2,55 +2,36 @@
 
 ## Layout
 
-This repository is the `alphauniverse` library. The website (`server/`, `web/`), benchmarks and tests are built on it.
+This repository is the `alphauniverse` library. The website is built on it in `alphauniverse-web`.
 
-| Path                 | Description                                              |
-| -------------------- | -------------------------------------------------------- |
-| `src/alphauniverse/` | Library: search, predictions and the build of its data   |
-| `server/`            | FastAPI app, display code and the map builds             |
-| `scripts/`           | Dataset build, OpenAPI, test fixture                     |
-| `benchmarks/`        | Benchmarks on Modal, split into `library/` and `server/` |
-| `tests/`             | pytest suite, split into `library/` and `server/`        |
-| `web/`               | Web app                                                  |
-| `docs/`              | Sphinx documentation and benchmark reports               |
+| Path                 | Description                                            |
+| -------------------- | ------------------------------------------------------ |
+| `src/alphauniverse/` | Library: search, predictions and the build of its data |
+| `scripts/`           | Dataset build, test fixture                            |
+| `benchmarks/`        | Benchmarks of the library, run locally                 |
+| `tests/`             | pytest suite                                           |
+| `docs/`              | Sphinx documentation and benchmark reports             |
 
 ## Commands
 
-### Backend
+### Library
 
 ```sh
-uv run --group build pytest                                          # tests
-uv run ruff check src server benchmarks scripts tests modal_app.py   # lint
-uv run ruff format src server benchmarks scripts tests modal_app.py  # format
-uv run lint-imports                                                  # check import contracts
-uv run python -m scripts.openapi                                     # regenerate web/openapi.json
-```
-
-### Web
-
-```sh
-cd web
-bun install && bun run dev
-bun run check
-bun run lint
+uv run --group build pytest                                   # tests
+uv run ruff check src benchmarks scripts tests modal_app.py   # lint
+uv run ruff format src benchmarks scripts tests modal_app.py  # format
 ```
 
 ### Benchmarks
 
 ```sh
-uv run modal run -m benchmarks.library.search.search_performance                                # time similarity search on Modal
-uv run modal run -m benchmarks.library.search.search_quality                                    # measure similarity search on Modal
-uv run modal run -m benchmarks.server.backend_performance                                       # time the HTTP endpoints on Modal
-uv run modal run -m benchmarks.server.projection.build.projection_quality                       # measure projection quality on Modal
-uv run modal run -m benchmarks.library.text_search.text_search_quality                          # measure text search on Modal
-uv run modal run -m benchmarks.library.text_search.text_search_sheet                            # draw text search's contact sheet on Modal
-uv run --group build modal run -m benchmarks.library.predictions.build.compression_quality      # measure prediction storage on Modal
-uv run modal run -m benchmarks.library.predictions.build.token_embedding_quality                # measure token embeddings on Modal
-uv run --group build modal run -m benchmarks.library.predictions.build.aion_prediction_quality  # measure AION predictions against data on Modal
-uv run modal run -m benchmarks.library.predictions.build.aion_prediction_embedding_quality      # measure AION prediction embeddings against data on Modal
-uv run --group build modal run -m benchmarks.library.predictions.build.retrieval_quality        # measure retrieval from partial data on Modal
-uv run --group build modal run -m benchmarks.library.predictions.build.redshift_quality         # measure AION's redshift without spectra on Modal
-uv run --group build modal run -m benchmarks.server.projection.build.neighbor_quality           # measure the stored vectors' neighborhoods and maps on Modal
+uv run --group build python -m benchmarks.search.search_performance                    # time similarity search
+uv run --group build python -m benchmarks.search.search_quality                        # measure similarity search
+uv run --group build python -m benchmarks.predictions.build.compression_quality        # measure prediction storage
+uv run --group build python -m benchmarks.predictions.build.token_embedding_quality    # measure token embeddings
+uv run --group build python -m benchmarks.predictions.build.aion_prediction_quality    # measure AION predictions against data
+uv run --group build python -m benchmarks.predictions.build.aion_prediction_embedding_quality  # measure AION prediction embeddings against data
+uv run --group build python -m benchmarks.predictions.build.retrieval_quality          # measure retrieval from partial data
 ```
 
 ### Docs
@@ -67,7 +48,7 @@ uv run --group docs make -C docs html
 - Change only what the task requires. Report unrelated problems you notice instead of fixing them.
 - When unsure, ask before editing: a new file, a new library, leanness versus performance.
 - Ask when rules conflict.
-- Regenerate generated files (`openapi.json`, `package.json`, etc) with their commands, not by hand.
+- Regenerate generated files (`uv.lock`, etc) with their commands, not by hand.
 - Always read documentation. Use library APIs as their documentation intends.
 - Keep names (for methods, variables, etc) human-readable.
 - Leave parameters at their defaults unless there is a significant reason not to.
@@ -76,13 +57,12 @@ uv run --group docs make -C docs html
 - No hand-rolling: if appropriate, use library rather than writing our own code.
 - No linter-ignore rules, except excluding generated or vendored paths and settings a tool's documentation recommends.
 - Do not add comments (leave ones from generated, vendored, or scaffold files alone). Only library functions and classes get docstrings.
-- Maximize usage of OpenAPI. If it exists on both the backend and the web, it goes in OpenAPI.
+- Code shared with `alphauniverse-web` is exported by the library for the website to import, or kept as a separate copy in each repository.
 - Library code should not contain code that only tests and benchmarks use. This rule applies even at the expense of performance. A build's own diagnostics (_e.g._ Weights & Biases logging) remain part of the library as appropriate. A test or benchmark should conform to and act on the library's behavior, never the other way around.
 
 ### Modal
 
 - Run things on Modal only with user permission.
-- Deploys happen only through CI. `main` branch goes to the `main` environment. Other branches go to the `dev` environment.
 
 ### Git
 

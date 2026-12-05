@@ -7,9 +7,6 @@ Glossary
    against-data score
       The log-likelihood of one galaxy's data under another galaxy's :term:`AION prediction`, with the data's own errors, less its log-likelihood under the median AION prediction. See :doc:`dev/reference`.
 
-   ECSV
-      Enhanced CSV: a CSV table whose commented header records each column's type and unit and notes about the whole table. astropy and TOPCAT read it; spreadsheets show the header as extra rows.
-
    predictive width
       How uncertain AION's prediction of a galaxy is in one :term:`mode`: the spread of the predicted codec latent, or of a predicted catalog value. See :doc:`dev/reference`.
 
@@ -24,9 +21,6 @@ Glossary
 
    typical depth
       The median inverse variance of each pixel or value over the galaxies with data in a :term:`mode`.
-
-   axis ratio
-      The ratio of a galaxy's minor to major axis, :math:`(1 - e) / (1 + e)` for the Legacy Survey model's ellipticity :math:`e = \sqrt{e_1^2 + e_2^2}`: near 1 for a round or face-on galaxy, small for an edge-on disk. See :doc:`dev/reference`.
 
    classical MDS
       Classical multidimensional scaling: each galaxy's coordinates :math:`E_g` along the eigenvectors of a double-centered symmetric matrix, scaled by the square roots of their eigenvalues, so that :math:`E_q \cdot E_g` reproduces the matrix when none of its eigenvalues is negative.
@@ -43,26 +37,14 @@ Glossary
    cosine similarity
       The cosine of the angle between two vectors: 1 when they point the same way, 0 when they are perpendicular, −1 when they point opposite ways. It ignores their lengths.
 
-   Dn4000
-      The strength of a spectrum's 4000 Å break: the mean flux per unit frequency just redward of 4000 Å divided by that just blueward :cite:p:`balogh1999`. Older stellar populations have larger breaks. See :doc:`dev/reference`.
-
    embedding
       The vector of 768 numbers AION's encoder returns for a :term:`token`. It depends on all of the galaxy's tokens.
-
-   equivalent width
-      A spectral line's flux divided by the continuum's flux density beside it, :math:`\int (F_\lambda / F_c - 1)\, d\lambda` over the line, in Å. See :doc:`dev/reference`.
-
-   false color
-      Three numbers per point shown as its red, green and blue, in place of the colors the eye would see.
 
    foundation model
       A large network trained once on broad data and then used unchanged for many tasks.
 
    Gram matrix
       A :term:`mode`'s search scores between every pair of galaxies: entry :math:`(q, g)` scores galaxy :math:`g` against query :math:`q` with every :term:`slot` of the mode selected. See :doc:`dev/reference`.
-
-   half-light radius
-      The radius enclosing half of a galaxy's light: the Legacy Survey model's ``SHAPE_R``, in arcseconds.
 
    held out
       Left out of a network's training and used only to test it.
@@ -78,9 +60,6 @@ Glossary
 
    mode
       One kind of observation from one survey: the Legacy Survey or HSC image, the DESI or SDSS spectrum, the Legacy Survey or HSC catalog values, or the redshift. Similarity search scores each mode separately.
-
-   parametric UMAP
-      A small network trained to place embeddings on a two-dimensional map so that embeddings that are neighbors in 768 dimensions stay neighbors :cite:p:`sainburg2021parametric`.
 
    partial correlation
       The correlation between two quantities after removing, from each, the part a third quantity explains linearly. See :doc:`methods/query-maps`.
