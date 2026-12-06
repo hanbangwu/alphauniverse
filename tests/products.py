@@ -2,6 +2,7 @@ import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from itertools import batched
+from types import SimpleNamespace
 from typing import NamedTuple
 
 import numpy as np
@@ -30,6 +31,7 @@ from alphauniverse.predictions import store as predictions_store
 from alphauniverse.predictions import whole_mode
 from alphauniverse.predictions.build import embeddings, grams
 from alphauniverse.predictions.build import predictions as predictions_module
+from alphauniverse.search import store as search_store
 from alphauniverse.text_search import text_search
 from alphauniverse.text_search.build import text_regression, text_views
 
@@ -327,6 +329,31 @@ class FakeTextVectors:
         self.mean = mean
 
 
+class FakeSlotIndex:
+    def __init__(self) -> None:
+        self.arrays: dict[str, np.ndarray] = {}
+        self.batches: dict[str, list[pa.RecordBatch]] = {}
+
+    def master_menu(self) -> dict[str, np.ndarray]:
+        return self.arrays
+
+    def menus(self, modality: str, clusters: list[int]) -> pa.Table:
+        return pa.Table.from_batches(
+            [self.batches[modality][cluster] for cluster in clusters],
+            search_store.SLOT_MENU,
+        )
+
+    def save_master_menu(self, arrays: dict[str, np.ndarray]) -> None:
+        self.arrays = arrays
+
+    @contextmanager
+    def menu_writer(self, modality: str) -> Iterator[search_store.MenuBatches]:
+        self.batches[modality] = []
+        yield search_store.MenuBatches(
+            SimpleNamespace(write_batch=self.batches[modality].append)
+        )
+
+
 class Fakes(NamedTuple):
     tokens: FakeCells
     encoded: FakeCells
@@ -339,6 +366,7 @@ class Fakes(NamedTuple):
     text_views: FakeTextViews
     text_regression: FakeTextRegression
     text_vectors: FakeTextVectors
+    slot_index: FakeSlotIndex
 
 
 def stores() -> Fakes:
@@ -354,6 +382,7 @@ def stores() -> Fakes:
         text_views=text_views.TEXT_VIEWS_STORE,
         text_regression=text_regression.TEXT_REGRESSION_STORE,
         text_vectors=text_search.TEXT_VECTORS_STORE,
+        slot_index=search_store.SLOT_INDEX_STORE,
     )
 
 
@@ -370,6 +399,7 @@ def fakes() -> Fakes:
         FakeTextViews(),
         FakeTextRegression(),
         FakeTextVectors(),
+        FakeSlotIndex(),
     )
 
 

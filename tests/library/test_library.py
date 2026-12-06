@@ -16,7 +16,8 @@ from alphauniverse.config import (
     REDSHIFT,
     WEMM_DIM,
 )
-from alphauniverse.search import pql
+from alphauniverse.search import pql, slot_search
+from alphauniverse.search.build.slot_index import generate_slot_index
 from alphauniverse.text_search.text_search import TextQuery, text_search
 from tests.products import (
     GALAXIES,
@@ -51,10 +52,11 @@ MAP_SHAPES = {
 
 
 @pytest.fixture(scope="module", autouse=True)
-def store() -> Iterator[Fakes]:
+def store(random_weights: None) -> Iterator[Fakes]:
     with using(fakes()) as products:
         write_tokens()
         write_predictions(GALAXIES)
+        generate_slot_index()
         rng = np.random.default_rng(0)
         ids = pa.array(identifiers(GALAXIES))
         with products.aion_predictions.writer() as writer:
@@ -111,9 +113,6 @@ def test_each_prediction_is_the_named_galaxy_s_in_the_documented_shape() -> None
         lambda: alphauniverse.search_by_patch(QUERY),
         lambda: alphauniverse.search_by_patch(QUERY, ls_image=np.zeros((24, 24))),
         lambda: alphauniverse.search_by_patch(QUERY, ls_image=np.ones(576)),
-        lambda: alphauniverse.search_by_patch(
-            QUERY, ls_image=np.ones((24, 24)), anywhere=("desi_spectrum",)
-        ),
         lambda: alphauniverse.search_by_mode(QUERY, ()),
         lambda: alphauniverse.search_by_mode(
             QUERY, ("ls_image",), anywhere=("hsc_image",)
@@ -137,7 +136,9 @@ def test_masks_select_the_tokens_they_mark() -> None:
 
     found = alphauniverse.search_by_patch(QUERY, ls_image=image, ls_table=table)
 
-    expected = pql.search(pql.Query(galaxy=0, ls_image=(17, 300), table_values=(2, 6)))
+    expected = slot_search.search(
+        pql.Query(galaxy=0, ls_image=(17, 300), table_values=(2, 6))
+    )
     assert found.galaxies == [f"galaxy-{galaxy}" for galaxy in expected.galaxies]
     np.testing.assert_array_equal(found.scores, expected.scores)
     assert found.modality_scores.keys() == {"ls_image", "ls_table"}

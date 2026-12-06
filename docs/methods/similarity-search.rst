@@ -1,7 +1,7 @@
 Similarity search
 =================
 
-You pick a galaxy :math:`q` and a selection: image cells, spectrum windows, catalog values, or any mix. The selected slots of each :term:`mode` :math:`m` form a set :math:`S_m`. alphaUniverse ranks every other galaxy :math:`g` by how well AION's predictions for it agree with its predictions for :math:`q` at those slots.
+You pick a galaxy :math:`q` and a selection: image cells, spectrum windows, catalog values, or any mix. alphaUniverse ranks every other galaxy :math:`g` by how alike AION's prediction at one of its slots is to its prediction at a selected slot of :math:`q`, wherever that slot sits.
 
 Why predictions, not embeddings
 -------------------------------
@@ -11,8 +11,35 @@ An embedding records which survey and position its token comes from as well as w
 .. raw:: html
    :file: ../figures/similarity-search.svg
 
+Slot vectors
+------------
+
+AION turns each :term:`code` into a vector of 768 numbers before reading it, with one table of such vectors for each kind of token: each image survey, each spectrum survey, each catalog value and the redshift. Each of these is an AION modality. A :term:`slot vector` weights its modality's table by the slot's prediction:
+
+.. math::
+
+   v_{g,s} = \frac{\sum_t p_{g,s}(t)\, e_t}{\lVert \sum_t p_{g,s}(t)\, e_t \rVert}.
+
+Two slots are compared by the :term:`cosine similarity` of their vectors, only within one AION modality: the tables of two modalities are unrelated.
+
 The score
 ---------
+
+With :math:`S` the selected slots and :math:`A(s)` the slots of :math:`g` in the AION modality of slot :math:`s`, a galaxy scores its best match to any selected slot:
+
+.. math::
+
+   \text{score}(g) = \max_{s \in S} \max_{s' \in A(s)} v_{q,s} \cdot v_{g,s'}.
+
+Every slot is compared with every slot of the other galaxy's image, spectrum or catalog value, so a feature is found wherever it sits, and each selected slot matches on its own. Each mode's score is the same maximum over its selected slots.
+
+Searching part of the slots
+---------------------------
+
+Comparing a slot with every slot of every galaxy reads 17,369 × 576 vectors for one image survey. Instead, each AION modality's :math:`N` slot vectors are split into :math:`K = \lfloor 4\sqrt{N} \rfloor` clusters by spherical k-means, which places each cluster's center, its centroid, at the normalized mean of its vectors, and each vector in the cluster of its most similar centroid :cite:p:`jegou2011product`. This is an :term:`inverted file index`. A search compares each selected slot with the centroids, keeps its 16 most similar, and compares it with the slots in those clusters only. A galaxy none of whose slots are in them is not ranked, so a search can return fewer matches than asked for.
+
+Maps
+----
 
 At one slot the agreement is the *overlap*, the probability that a code drawn from each prediction is the same :cite:p:`jebara2004probability`:
 
@@ -20,47 +47,22 @@ At one slot the agreement is the *overlap*, the probability that a code drawn fr
 
    O_s(q, g) = \sum_t p_{q,s}(t)\, p_{g,s}(t).
 
-Two confident predictions that agree score highest, two that disagree score lowest, and an uncertain prediction scores in between. A mode's score adds the log overlaps of its slots:
+An overlap is at most the query's most probable code, :math:`\hat p_{q,s} = \max_t p_{q,s}(t)`. Each match's **map** shows, at every slot :math:`c` of a selected image or spectrum, :math:`\max_{s \in S} O(p_{q,s}, p_{g,c}) / \hat p_{q,s}`, the best agreement of that slot with any selected slot, and elsewhere :math:`O_c(q, g) / \hat p_{q,c}`.
+
+Whole modes
+-----------
+
+A :term:`whole-mode search` selects every slot of each chosen mode and adds the log overlaps of the mode's slots:
 
 .. math::
 
-   T_m(g) = \sum_{s \in S_m} \log O_s(q, g).
+   T_m(g) = \sum_{s} \log O_s(q, g).
 
-Neighboring slots are not independent, so many adjacent slots count some evidence more than once.
-
-So that 30 image cells do not outweigh one redshift, each mode's score is standardized over all galaxies and the :math:`M` modes are averaged:
+It reads :math:`T_m` from a precomputed summary of every pair of galaxies, which matches it up to a constant. So that 576 image cells do not outweigh one redshift, each mode's :math:`T_m` is standardized over all galaxies and the :math:`M` modes are averaged:
 
 .. math::
 
    \text{score}(g) = \frac{1}{M} \sum_{m=1}^{M}
    \frac{T_m(g) - \langle T_m \rangle}{\sigma(T_m)}.
 
-The similarity
---------------
-
-The **similarity** beside each match puts the score on a scale from 0 to 1. An overlap is at most the query's most probable code, :math:`\hat p_{q,s} = \max_t p_{q,s}(t)`, so
-
-.. math::
-
-   \ell_m(g) = \frac{1}{|S_m|} \sum_{s \in S_m}
-   \bigl(\log O_s(q, g) - \log \hat p_{q,s}\bigr) \le 0,
-
-and :math:`e^{\ell_m}` is the geometric mean fraction of the best agreement any galaxy could reach. The overall similarity is :math:`\exp \sum_m w_m \ell_m`, with :math:`w_m \propto 1/\sigma(\ell_m)` and :math:`\sum_m w_m = 1`, which orders galaxies as the score does. The stored predictions are compressed, so a similarity can slightly exceed 1; the site shows at most 1.
-
-Each match's **map** shows :math:`O_c(q, g) / \hat p_{q,c}` at every slot :math:`c`: where in the image or spectrum the two galaxies agree.
-
-Same place or any position
---------------------------
-
-By default a selected image cell is compared with the same cell of the other galaxy, and a spectrum window with the same observed wavelength. With **Any position**, each selected slot is compared with every slot of the other galaxy's image or spectrum and keeps the best :cite:p:`khattab2020colbert`:
-
-.. math::
-
-   \log O_s^{\text{any}}(q, g) = \max_{s'} \log \sum_t p_{q,s}(t)\, p_{g,s'}(t).
-
-This finds a feature wherever it sits, but each selected slot matches on its own, so two selected emission lines can match at two different redshifts. The map then outlines where each selected slot found its best match.
-
-Whole modes
------------
-
-A :term:`whole-mode search` selects every slot of each chosen mode. It reads each mode's score from a precomputed summary of every pair of galaxies, which matches :math:`T_m` up to a constant that standardization cancels. Each match shows each mode's standardized score divided by :math:`M`, its contribution, so the contributions sum to the score.
+With **Any position**, an image or spectrum slot keeps its best overlap with any slot of the other galaxy's image or spectrum, :math:`\max_{s'} \log O(p_{q,s}, p_{g,s'})` :cite:p:`khattab2020colbert`. Each match shows each mode's standardized score divided by :math:`M`, its contribution, so the contributions sum to the score.

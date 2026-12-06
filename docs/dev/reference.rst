@@ -28,6 +28,8 @@ train_text_regression               the dataset, tokens, probabilities,         
                                     text_views_held_out
 generate_text_vectors               text_regression, text_bases,                text_vectors, text_query_mean
                                     joint_embedding
+generate_slot_index                 probabilities, probability_basis            slot_master_menu,
+                                                                                slot_menus_<modality>
 =================================== =========================================== =========================================
 
 Every artifact with one row per galaxy holds them in dataset row order, and every reader relies on it without checking, so a build directory must come from one complete run. Each job commits the volume before it returns. The model and codecs load from the latest commit of ``polymathic-ai/aion-base``. Each spectrum reaches the codec followed by one masked sample at wavelength 99,999 with zero flux and inverse variance, which gives the tokens of the codec on AION's ``main`` branch: it pads every spectrum with such samples, to 7,808 for DESI and 4,800 for SDSS, and only the first affects the tokens. AION 0.0.2 does not pad.
@@ -45,6 +47,8 @@ Whole-mode search           ``alphauniverse.search_by_mode``
 Query map                   ``alphauniverse.saliency``
 Text search                 ``alphauniverse.search_by_text``
 =========================== ========================================
+
+Similarity search runs ``alphauniverse.search.slot_search.search`` and draws its maps with the overlap code in ``search/pql.py``. Each AION modality has its own index (``config.SLOT_INDEXES``): one per image or spectrum survey and one per catalog value and the redshift, 30 in all. ``generate_slot_index`` weights each modality's ``token_emb`` table, rounded to ``float16``, by every slot's dense prediction, clusters the unit vectors with spherical ``faiss.Kmeans`` on a random sample of at most 256 vectors per cluster, on the GPU when there is one, and assigns every vector to its nearest centroid. A search computes its selected slots' vectors from the local ``probabilities`` and the master menu's tables, probes the ``PROBED_CLUSTERS`` (16) nearest centroids of each, and reads only those clusters' record batches.
 
 A :term:`whole-mode search` ranks from the mode's :term:`token embedding`: :math:`q`'s query vector times every galaxy's gallery vector, both from ``token_search_<mode>`` at 256 components, plus the offsets, gives the mode's :term:`Gram matrix` row up to a constant and the components left out. Each chosen mode's scores, at any position for an image or spectrum mode set to it, are standardized over all galaxies, one mode's too, and averaged.
 
@@ -85,6 +89,14 @@ Artifacts
 ``text_vectors`` is a table whose ``vectors`` are ``float32``, galaxies × 7 modes × 1,024: for each galaxy and mode, the sum over view types :math:`k` that need the mode of :math:`\bar e_{g,k} / (26\,|M_k|)` (:doc:`/methods/text-search`), with :math:`\bar e_{g,k}` the regression's prediction with every block of the joint embedding present: its coefficients times ``scale``, through ``components``, plus ``center``. Summed over modes, a galaxy's row is its mean prediction; the app sums it in batches on the first text search and reads the matches' rows for their contributions. ``text_query_mean`` is a safetensors file whose ``query_mean`` is the mean WeMM-Embedding embedding of the 10,080 generic queries, each embedded after the search prefix as every query is (``float32``, 1,024), which every query has subtracted before scoring. WeMM-Embedding loads with the tokenizer normalizer its repository ships, which current ``transformers`` drops, and on a GPU in bfloat16 with flash attention from the kernels hub.
 
 ``joint_embedding`` is a table whose ``embedding`` is every galaxy's :term:`joint embedding` from its token embeddings, galaxies × 2,816 ``float32``: the 11 blocks' 256 columns each, in ``GRAM_NAMES`` order, so any block can be taken alone.
+
+``slot_master_menu`` is a safetensors file holding, for each AION modality ``<modality>`` (its token key, such as ``tok_image``), ``<modality>_centroids`` (clusters × 768) and ``<modality>_embedding``, AION's token embedding table (vocabulary × 768), both ``float16``. ``slot_menus_<modality>`` is an uncompressed Arrow IPC file with one record batch per cluster, in centroid order, so the file's footer locates any cluster. Each row holds a galaxy's row, its slot in the mode and its unit slot vector in ``float16``:
+
+.. autodata:: alphauniverse.search.store.SLOT_MENU
+   :no-index:
+   :no-value:
+
+Unlike the other artifacts, the library reads these two from the ``hanbangwu/alphauniverse`` dataset at ``config.SLOT_INDEX_REVISION`` through ``fsspec``, never from ``BUILD_DIR``, and reads only the record batches of the clusters a search probes.
 
 Tests and CI
 ------------

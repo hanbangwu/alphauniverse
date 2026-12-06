@@ -9,6 +9,7 @@ from alphauniverse.config import (
     DATASET_REVISION,
     GRAM_NAMES,
     MODES,
+    SLOT_INDEXES,
     STORES,
 )
 from alphauniverse.encoding.build.encode import generate_embeddings
@@ -19,6 +20,7 @@ from alphauniverse.predictions.build.embeddings import (
 )
 from alphauniverse.predictions.build.grams import generate_token_grams
 from alphauniverse.predictions.build.predictions import generate_predictions
+from alphauniverse.search.build.slot_index import generate_slot_index
 from alphauniverse.text_search.build.text_regression import (
     generate_text_vectors,
     train_text_regression,
@@ -42,6 +44,10 @@ STEPS = {
         "text_bases",
     ),
     generate_text_vectors: ("text_vectors", "text_query_mean"),
+    generate_slot_index: (
+        "slot_master_menu",
+        *(f"slot_menus_{key}" for keys in SLOT_INDEXES.values() for key in keys),
+    ),
 }
 
 

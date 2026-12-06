@@ -8,35 +8,10 @@ from aion import AION
 from aion.codecs import CodecManager
 from aion.fourm.modality_info import MODALITY_INFO
 from aion.modalities import (
-    HSCAG,
-    HSCAI,
-    HSCAR,
-    HSCAY,
-    HSCAZ,
     DESISpectrum,
     HSCImage,
-    HSCMagG,
-    HSCMagI,
-    HSCMagR,
-    HSCMagY,
-    HSCMagZ,
-    HSCShape11,
-    HSCShape12,
-    HSCShape22,
     Image,
-    LegacySurveyEBV,
-    LegacySurveyFluxG,
-    LegacySurveyFluxI,
-    LegacySurveyFluxR,
-    LegacySurveyFluxW1,
-    LegacySurveyFluxW2,
-    LegacySurveyFluxW3,
-    LegacySurveyFluxW4,
-    LegacySurveyFluxZ,
     LegacySurveyImage,
-    LegacySurveyShapeE1,
-    LegacySurveyShapeE2,
-    LegacySurveyShapeR,
     Scalar,
     SDSSSpectrum,
     Spectrum,
@@ -46,9 +21,9 @@ from tqdm import tqdm
 
 from alphauniverse.config import (
     HSC_BANDS,
-    HSC_TABLE_COLUMNS,
+    HSC_TABLE_VALUES,
     LS_BANDS,
-    LS_TABLE_COLUMNS,
+    LS_TABLE_VALUES,
     OBJECT_ID,
     REDSHIFT,
     REDSHIFT_COLUMNS,
@@ -57,49 +32,6 @@ from alphauniverse.config import (
 )
 from alphauniverse.dataset.dataset import dataset, redshift
 from alphauniverse.encoding.store import ENCODED_STORE, TOKENS_STORE
-
-LS_TABLE_VALUES = tuple(
-    zip(
-        (
-            LegacySurveyEBV,
-            LegacySurveyFluxG,
-            LegacySurveyFluxR,
-            LegacySurveyFluxI,
-            LegacySurveyFluxZ,
-            LegacySurveyFluxW1,
-            LegacySurveyFluxW2,
-            LegacySurveyFluxW3,
-            LegacySurveyFluxW4,
-            LegacySurveyShapeR,
-            LegacySurveyShapeE1,
-            LegacySurveyShapeE2,
-        ),
-        LS_TABLE_COLUMNS,
-        strict=True,
-    )
-)
-
-HSC_TABLE_VALUES = tuple(
-    zip(
-        (
-            HSCAG,
-            HSCAR,
-            HSCAI,
-            HSCAZ,
-            HSCAY,
-            HSCMagG,
-            HSCMagR,
-            HSCMagI,
-            HSCMagZ,
-            HSCMagY,
-            HSCShape11,
-            HSCShape22,
-            HSCShape12,
-        ),
-        HSC_TABLE_COLUMNS,
-        strict=True,
-    )
-)
 
 
 def codec() -> CodecManager:

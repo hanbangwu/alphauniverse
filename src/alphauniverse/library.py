@@ -11,7 +11,7 @@ from alphauniverse import config
 from alphauniverse.config import AION_SPECTRUM_GRID, REDSHIFT
 from alphauniverse.encoding.store import object_ids, rows
 from alphauniverse.predictions.store import AION_PREDICTIONS_STORE
-from alphauniverse.search import pql
+from alphauniverse.search import pql, slot_search
 from alphauniverse.text_search.text_search import (
     TextQuery,
     embed_query,
@@ -105,12 +105,11 @@ class SearchByPatchResults:
     galaxies : list of str
         Legacy Survey ``object_id`` of each galaxy.
     scores : numpy.ndarray
-        Score the galaxies are ranked by.
-    similarity : numpy.ndarray
-        Similarity to the query galaxy, from 0 to 1.
+        Score the galaxies are ranked by: the best of ``modality_scores``.
     modality_scores : dict of str to numpy.ndarray
-        Each selected modality's score: the sum over its selected tokens of
-        the log probability that the two galaxies' predicted tokens agree.
+        Each selected modality's score: the highest cosine similarity between
+        a selected token's vector and any of the galaxy's tokens' vectors in
+        the clusters searched, or ``-inf`` if none of its tokens are in them.
     maps : dict of str to numpy.ndarray
         Each galaxy's agreement with the query galaxy at every token of every
         modality, relative to the query's most probable code: shape
@@ -119,13 +118,13 @@ class SearchByPatchResults:
     predicted : list of list of str
         Selected modalities each galaxy lacks, matched on AION's prediction.
     positions : dict of str to numpy.ndarray
-        For each ``anywhere`` modality, shape (galaxies, selected tokens): the
-        token position of each galaxy that best matched each selected token.
+        For each selected image and spectrum modality, shape (galaxies,
+        selected tokens): the token position of each galaxy that best matched
+        each selected token.
     """
 
     galaxies: list[GalaxyId]
     scores: np.ndarray
-    similarity: np.ndarray
     modality_scores: dict[Mode, np.ndarray]
     maps: dict[Mode, np.ndarray]
     predicted: list[list[Mode]]
@@ -364,13 +363,15 @@ def search_by_patch(
     hsc_table: ArrayLike | None = None,
     desi_table: ArrayLike | None = None,
     sdss_table: ArrayLike | None = None,
-    anywhere: Collection[TokenMode] = (),
     observed_only: bool = False,
     matches: int = 32,
 ) -> SearchByPatchResults:
-    """Find galaxies whose AION predictions agree with a galaxy's at selected tokens.
+    """Find galaxies with a token whose AION prediction is like a selected token's.
 
-    Each selection is a boolean mask over one modality's tokens. A galaxy
+    Each selection is a boolean mask over one modality's tokens. Every token
+    of every galaxy is a vector in its AION modality's inverted file index,
+    streamed from the ``hanbangwu/alphauniverse`` dataset: a selected token
+    matches any token of the same AION modality, at any position. A galaxy
     lacking a selected modality, the query galaxy included, is matched on
     AION's prediction of it.
 
@@ -390,13 +391,11 @@ def search_by_patch(
     desi_table, sdss_table : array_like of bool, optional
         Mask of shape (1,) selecting the redshift token. Both select the same
         token: AION reads one redshift.
-    anywhere : collection of str
-        Selected image and spectrum modalities whose tokens match at any token
-        position of the other galaxy; the rest match at the same position.
     observed_only : bool
         Drop galaxies lacking a selected modality.
     matches : int
-        Number of matches, 1 to 128.
+        Number of matches, 1 to 128. Fewer come back when the clusters
+        searched hold fewer galaxies.
 
     Returns
     -------
@@ -405,8 +404,8 @@ def search_by_patch(
     Raises
     ------
     ValueError
-        If the galaxy is unknown, nothing is selected, a mask has the wrong
-        shape, or ``anywhere`` names an unselected modality.
+        If the galaxy is unknown, nothing is selected, or a mask has the wrong
+        shape.
     """
     masks = {
         "ls_image": ls_image,
@@ -418,9 +417,9 @@ def search_by_patch(
         "desi_table": desi_table,
         "sdss_table": sdss_table,
     }
-    found = pql.search(
+    found = slot_search.search(
         pql.Query(
-            **selection(galaxy, masks, anywhere),
+            **selection(galaxy, masks, ()),
             observed_only=observed_only,
             matches=matches,
         )
@@ -429,7 +428,6 @@ def search_by_patch(
     return SearchByPatchResults(
         identified(found.galaxies),
         found.scores,
-        found.similarity,
         public(found.sums, names),
         by_modality(found.maps),
         lacking(found.predicted, names),

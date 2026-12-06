@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 210" width="100%" role="img" aria-labelledby="similarity-title" font-family="sans-serif" font-size="12" fill="none" stroke="currentColor">
-  <title id="similarity-title">At each selected slot, AION's predicted distributions for the query and for another galaxy are multiplied code by code and summed into an overlap; the log overlaps are added within each mode, each mode's total is standardized over all galaxies, and the standardized totals are averaged into the score.</title>
+  <title id="similarity-title">A selected slot's predicted distribution weights AION's vector for each code into one unit slot vector; the vector is compared with the centroids of its modality's clusters, only the 16 most similar clusters are read, and each galaxy scores its best cosine similarity to any selected slot.</title>
   <defs>
     <marker id="similarity-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M0 0 L10 5 L0 10 z" fill="currentColor" stroke="none"/>
@@ -7,35 +7,38 @@
   </defs>
   <g fill="currentColor" stroke="none" text-anchor="middle">
     <text x="105" y="20" font-weight="bold">one selected slot</text>
-    <text x="330" y="20" font-weight="bold">overlap</text>
-    <text x="465" y="20" font-weight="bold">each mode</text>
-    <text x="625" y="20" font-weight="bold">score</text>
-  </g>
-  <g fill="currentColor" stroke="none" font-size="11">
-    <text x="20" y="62">query</text>
-    <text x="20" y="142">galaxy</text>
+    <text x="285" y="20" font-weight="bold">slot vector</text>
+    <text x="445" y="20" font-weight="bold">clusters</text>
+    <text x="630" y="20" font-weight="bold">score</text>
   </g>
   <g fill="currentColor" fill-opacity="0.3" stroke="none">
-    <rect x="80" y="62" width="14" height="8"/><rect x="96" y="35" width="14" height="35"/><rect x="112" y="50" width="14" height="20"/><rect x="128" y="64" width="14" height="6"/><rect x="144" y="67" width="14" height="3"/>
-    <rect x="80" y="135" width="14" height="15"/><rect x="96" y="120" width="14" height="30"/><rect x="112" y="125" width="14" height="25"/><rect x="128" y="142" width="14" height="8"/><rect x="144" y="146" width="14" height="4"/>
+    <rect x="62" y="102" width="14" height="8"/><rect x="78" y="75" width="14" height="35"/><rect x="94" y="90" width="14" height="20"/><rect x="110" y="104" width="14" height="6"/><rect x="126" y="107" width="14" height="3"/>
   </g>
-  <line x1="76" y1="70" x2="162" y2="70"/><line x1="76" y1="150" x2="162" y2="150"/>
+  <line x1="58" y1="110" x2="144" y2="110"/>
   <g fill="currentColor" stroke="none" text-anchor="middle" font-size="11">
-    <text x="119" y="86">codes t</text>
-    <text x="119" y="166">codes t</text>
-    <text x="119" y="108">×</text>
+    <text x="101" y="126">p(t) over codes t</text>
+    <text x="101" y="150">× AION's vector e_t</text>
+    <text x="101" y="164">for each code</text>
   </g>
-  <line x1="175" y1="108" x2="245" y2="108" marker-end="url(#similarity-arrow)"/>
-  <text x="210" y="100" fill="currentColor" stroke="none" text-anchor="middle" font-size="11">sum over t</text>
-  <text x="330" y="113" fill="currentColor" stroke="none" text-anchor="middle" font-size="14">O = Σ p_q p_g</text>
-  <line x1="400" y1="108" x2="425" y2="108" marker-end="url(#similarity-arrow)"/>
+  <line x1="160" y1="108" x2="225" y2="108" marker-end="url(#similarity-arrow)"/>
+  <text x="192" y="100" fill="currentColor" stroke="none" text-anchor="middle" font-size="11">sum, normalize</text>
+  <line x1="245" y1="125" x2="320" y2="85" marker-end="url(#similarity-arrow)"/>
+  <text x="285" y="150" fill="currentColor" stroke="none" text-anchor="middle" font-size="11">v = Σ p(t) e_t / ‖·‖</text>
+  <line x1="335" y1="108" x2="375" y2="108" marker-end="url(#similarity-arrow)"/>
+  <g fill="currentColor" fill-opacity="0.3" stroke="none">
+    <circle cx="400" cy="70" r="16"/><circle cx="445" cy="62" r="13"/><circle cx="490" cy="80" r="15"/>
+  </g>
+  <g stroke-dasharray="3 3">
+    <circle cx="410" cy="135" r="14"/><circle cx="460" cy="145" r="16"/><circle cx="500" cy="128" r="12"/>
+  </g>
   <g fill="currentColor" stroke="none" text-anchor="middle" font-size="11">
-    <text x="465" y="70">image: Σ log O</text>
-    <text x="465" y="100">spectrum: Σ log O</text>
-    <text x="465" y="130">table: Σ log O</text>
-    <text x="465" y="165">standardize each</text>
-    <text x="465" y="179">over all galaxies</text>
+    <text x="445" y="108">16 nearest centroids: read</text>
+    <text x="445" y="180">the rest: not read</text>
   </g>
-  <line x1="530" y1="108" x2="575" y2="108" marker-end="url(#similarity-arrow)"/>
-  <text x="625" y="113" fill="currentColor" stroke="none" text-anchor="middle">average</text>
+  <line x1="525" y1="80" x2="575" y2="100" marker-end="url(#similarity-arrow)"/>
+  <g fill="currentColor" stroke="none" text-anchor="middle" font-size="11">
+    <text x="630" y="100">each galaxy:</text>
+    <text x="630" y="114">best cosine to</text>
+    <text x="630" y="128">any selected slot</text>
+  </g>
 </svg>

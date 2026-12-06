@@ -34,6 +34,9 @@ Glossary
    identification
       How surely a :term:`held out` galaxy's :term:`view` picks out its galaxy: the fraction of the other held-out galaxies whose predictions for the view's type score below its own galaxy's, averaged over each view type's views and then over the types. Chance is 0.5. See :doc:`dev/reference`.
 
+   inverted file index
+      A set of vectors split into clusters, each listed under its centroid, so a search compares a query with the centroids and reads only the clusters of the most similar ones. See :doc:`methods/similarity-search`.
+
    joint embedding
       One vector per galaxy from its :term:`token embeddings <token embedding>`: each mode's first 256 gallery components, scaled to unit root-mean-square length about their mean, concatenated over the modes: 2,816 values for the 11 blocks.
 
@@ -41,13 +44,16 @@ Glossary
       The average of a galaxy's encoded :term:`embeddings <embedding>`, one vector per galaxy.
 
    mode
-      One kind of observation from one survey: the Legacy Survey or HSC image, the DESI or SDSS spectrum, the Legacy Survey or HSC catalog values, or the redshift. Similarity search scores each mode separately.
+      One kind of observation from one survey: the Legacy Survey or HSC image, the DESI or SDSS spectrum, the Legacy Survey or HSC catalog values, or the redshift.
 
    partial correlation
       The correlation between two quantities after removing, from each, the part a third quantity explains linearly. See :doc:`methods/query-maps`.
 
    prediction
       The probability AION assigns to each :term:`code` at a :term:`slot`, given the galaxy's tokens. See :doc:`concepts`.
+
+   slot vector
+      A :term:`slot`'s :term:`prediction` as one unit vector: AION's vectors for each :term:`code` of the slot's kind of token, weighted by the code's probability. See :doc:`methods/similarity-search`.
 
    slot
       A position a :term:`token` can occupy: one image cell, one spectral window, one catalog value or the redshift. A galaxy has 1,722.

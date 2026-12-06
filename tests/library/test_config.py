@@ -19,6 +19,7 @@ from alphauniverse.predictions.store import (
     PredictionRows,
 )
 from alphauniverse.predictions.whole_mode import TokenSearchFiles
+from alphauniverse.search.store import SlotIndexFiles
 from alphauniverse.text_search.build.text_regression import TextRegressionFiles
 from alphauniverse.text_search.build.text_views import TextViewFiles
 from alphauniverse.text_search.text_search import TextVectorFiles
@@ -28,6 +29,7 @@ from tests.products import (
     IMAGE_FIELDS,
     SPECTRUM_FIELDS,
     ArrayRows,
+    FakeSlotIndex,
     forget,
     identifiers,
     write_predictions,
@@ -172,6 +174,32 @@ def test_per_galaxy_tables_read_back_as_written() -> None:
         np.testing.assert_array_equal(found[part], expected)
     np.testing.assert_array_equal(JointEmbeddingFiles().embedding(), joint)
     np.testing.assert_array_equal(TextVectorFiles().vectors(), vectors)
+
+
+def test_a_slot_index_reads_back_only_the_clusters_asked_for(build_dir: Path) -> None:
+    """The master menu reads back as written, and menus read back the named clusters, in the order named, as the fake holds them."""
+    rng = np.random.default_rng(0)
+    arrays = {"tok_z_centroids": rng.random((3, 768)).astype(np.float16)}
+    clusters = [
+        (
+            rng.integers(0, GALAXIES, size),
+            np.zeros(size, np.int16),
+            rng.random((size, 768)).astype(np.float16),
+        )
+        for size in (2, 0, 3)
+    ]
+    stored, fake = SlotIndexFiles(str(build_dir)), FakeSlotIndex()
+    for index in (stored, fake):
+        index.save_master_menu(arrays)
+        with index.menu_writer("tok_z") as writer:
+            for cluster in clusters:
+                writer.write(*cluster)
+
+    found = stored.master_menu()
+    assert found.keys() == arrays.keys()
+    np.testing.assert_array_equal(found["tok_z_centroids"], arrays["tok_z_centroids"])
+    assert stored.menus("tok_z", [2, 0]).equals(fake.menus("tok_z", [2, 0]))
+    assert stored.menus("tok_z", [2, 0]).num_rows == 5
 
 
 def test_text_view_parts_exist_only_once_written_and_read_back_apart() -> None:

@@ -11,7 +11,38 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.dataset as ds
 from aion.fourm.modality_info import MODALITY_INFO
-from aion.modalities import DESISpectrum, LegacySurveyImage
+from aion.modalities import (
+    HSCAG,
+    HSCAI,
+    HSCAR,
+    HSCAY,
+    HSCAZ,
+    DESISpectrum,
+    HSCImage,
+    HSCMagG,
+    HSCMagI,
+    HSCMagR,
+    HSCMagY,
+    HSCMagZ,
+    HSCShape11,
+    HSCShape12,
+    HSCShape22,
+    LegacySurveyEBV,
+    LegacySurveyFluxG,
+    LegacySurveyFluxI,
+    LegacySurveyFluxR,
+    LegacySurveyFluxW1,
+    LegacySurveyFluxW2,
+    LegacySurveyFluxW3,
+    LegacySurveyFluxW4,
+    LegacySurveyFluxZ,
+    LegacySurveyImage,
+    LegacySurveyShapeE1,
+    LegacySurveyShapeE2,
+    LegacySurveyShapeR,
+    SDSSSpectrum,
+    Z,
+)
 from annotated_types import Predicate
 from pyarrow.fs import LocalFileSystem
 from pydantic import Field
@@ -91,6 +122,48 @@ HSC_TABLE_COLUMNS = tuple(
         "i_sdssshape_shape11",
         "i_sdssshape_shape22",
         "i_sdssshape_shape12",
+    )
+)
+LS_TABLE_VALUES = tuple(
+    zip(
+        (
+            LegacySurveyEBV,
+            LegacySurveyFluxG,
+            LegacySurveyFluxR,
+            LegacySurveyFluxI,
+            LegacySurveyFluxZ,
+            LegacySurveyFluxW1,
+            LegacySurveyFluxW2,
+            LegacySurveyFluxW3,
+            LegacySurveyFluxW4,
+            LegacySurveyShapeR,
+            LegacySurveyShapeE1,
+            LegacySurveyShapeE2,
+        ),
+        LS_TABLE_COLUMNS,
+        strict=True,
+    )
+)
+
+HSC_TABLE_VALUES = tuple(
+    zip(
+        (
+            HSCAG,
+            HSCAR,
+            HSCAI,
+            HSCAZ,
+            HSCAY,
+            HSCMagG,
+            HSCMagR,
+            HSCMagI,
+            HSCMagZ,
+            HSCMagY,
+            HSCShape11,
+            HSCShape22,
+            HSCShape12,
+        ),
+        HSC_TABLE_COLUMNS,
+        strict=True,
     )
 )
 TABLE_VALUE_COLUMNS = (*LS_TABLE_COLUMNS, *HSC_TABLE_COLUMNS)
@@ -221,6 +294,18 @@ TOKEN_GRAMS = {
 GRAM_NAMES = tuple(name for names in TOKEN_GRAMS.values() for name in names)
 TOKEN_EMBEDDING_RANK = 1024
 SEARCH_RANK = 256
+SLOT_INDEXES: dict[str, tuple[str, ...]] = {
+    "ls_image": (LegacySurveyImage.token_key,),
+    "hsc_image": (HSCImage.token_key,),
+    "desi_spectrum": (DESISpectrum.token_key,),
+    "sdss_spectrum": (SDSSSpectrum.token_key,),
+    REDSHIFT: (Z.token_key,),
+    "ls_table": tuple(modality.token_key for modality, _ in LS_TABLE_VALUES),
+    "hsc_table": tuple(modality.token_key for modality, _ in HSC_TABLE_VALUES),
+}
+SLOT_INDEX_REPOSITORY = "hanbangwu/alphauniverse"
+SLOT_INDEX_REVISION = "main"
+PROBED_CLUSTERS = 16
 
 ARTIFACTS: dict[str, str] = {
     "encoded": "arrow",
@@ -238,6 +323,8 @@ ARTIFACTS: dict[str, str] = {
     **{f"token_search_{name}": "arrow" for name in GRAM_NAMES},
     **{f"aion_prediction_{mode}": "arrow" for mode in MODES},
     "joint_embedding": "arrow",
+    "slot_master_menu": "safetensors",
+    **{f"slot_menus_{key}": "arrow" for keys in SLOT_INDEXES.values() for key in keys},
 }
 
 PREDICTIONS = pa.schema(
