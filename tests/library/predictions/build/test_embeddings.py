@@ -29,7 +29,10 @@ def test_each_stored_embedding_is_the_best_rank_approximation_of_its_centered_gr
         )
         expected = np.linalg.svd(centered, compute_uv=False)
         residual = centered - found["queries"] @ found["galleries"].T
-        np.testing.assert_allclose(found["singular_values"], expected, atol=5e-8)
+        eigenvalue_error = np.sqrt(GALAXIES * np.finfo(np.float64).eps) * expected[0]
+        np.testing.assert_allclose(
+            found["singular_values"], expected, atol=eigenvalue_error
+        )
         np.testing.assert_allclose(
             (residual**2).sum(), (expected[RANK:] ** 2).sum(), rtol=5e-7, err_msg=name
         )

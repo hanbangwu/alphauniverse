@@ -49,7 +49,7 @@ def test_an_image_aion_prediction_of_certain_codes_is_the_codec_s_decoding_of_th
     codes = np.random.default_rng(0).integers(
         VOCABULARY, size=LegacySurveyImage.num_tokens
     )
-    logits = np.full((LegacySurveyImage.num_tokens, VOCABULARY), -np.inf)
+    logits = np.full((LegacySurveyImage.num_tokens, VOCABULARY), -np.inf, np.float32)
     logits[np.arange(LegacySurveyImage.num_tokens), codes] = 0
     rows = image_rows(logits)
     for mode, survey in IMAGE_MODES.items():

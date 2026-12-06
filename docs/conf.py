@@ -32,6 +32,7 @@ extensions = [
     "bokeh.sphinxext.bokeh_plot",
     "sphinxcontrib.bibtex",
 ]
+autodoc_mock_imports = ["sklearn", "torchvision"]
 
 round_brackets = partial(BracketStyle, left="(", right=")")
 

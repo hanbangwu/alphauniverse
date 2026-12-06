@@ -79,7 +79,7 @@ class FakeCells:
 
     def cells(self, survey: str) -> pa.ChunkedArray:
         return pa.chunked_array(
-            [pa.array([row[survey] for row in self.rows], self.type)]
+            [pa.array([row.get(survey) for row in self.rows], self.type)]
         )
 
     @contextmanager
