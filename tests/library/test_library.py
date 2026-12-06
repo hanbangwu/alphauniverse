@@ -9,15 +9,15 @@ import alphauniverse
 from alphauniverse import library
 from alphauniverse.config import (
     AION_SPECTRUM_GRID,
-    GRAM_NAMES,
     HSC_BANDS,
     LS_BANDS,
     MODES,
     REDSHIFT,
     WEMM_DIM,
 )
-from alphauniverse.search import pql, slot_search
+from alphauniverse.search import mode_search, pql, slot_search
 from alphauniverse.search.build.slot_index import generate_slot_index
+from alphauniverse.search.build.whole_mode_index import generate_whole_mode_index
 from alphauniverse.text_search.text_search import TextQuery, text_search
 from tests.products import (
     GALAXIES,
@@ -57,6 +57,7 @@ def store(random_weights: None) -> Iterator[Fakes]:
         write_tokens()
         write_predictions(GALAXIES)
         generate_slot_index()
+        generate_whole_mode_index()
         rng = np.random.default_rng(0)
         ids = pa.array(identifiers(GALAXIES))
         with products.aion_predictions.writer() as writer:
@@ -71,16 +72,6 @@ def store(random_weights: None) -> Iterator[Fakes]:
                     )
                     for mode, shape in SHAPES.items()
                 },
-            )
-        for name in GRAM_NAMES:
-            products.token_search.save(
-                name,
-                ids,
-                {
-                    part: rng.standard_normal((GALAXIES, 3), np.float32)
-                    for part in ("queries", "galleries")
-                }
-                | {"offsets": rng.standard_normal(GALAXIES, np.float32)},
             )
         products.text_vectors.save_vectors(
             ids, rng.standard_normal((GALAXIES, len(MODES), WEMM_DIM), np.float32)
@@ -114,9 +105,6 @@ def test_each_prediction_is_the_named_galaxy_s_in_the_documented_shape() -> None
         lambda: alphauniverse.search_by_patch(QUERY, ls_image=np.zeros((24, 24))),
         lambda: alphauniverse.search_by_patch(QUERY, ls_image=np.ones(576)),
         lambda: alphauniverse.search_by_mode(QUERY, ()),
-        lambda: alphauniverse.search_by_mode(
-            QUERY, ("ls_image",), anywhere=("hsc_image",)
-        ),
     ],
 )
 def test_an_unknown_galaxy_an_empty_selection_or_a_misshapen_mask_raises_value_error(
@@ -170,13 +158,15 @@ def test_both_spectroscopic_table_masks_select_the_redshift_token() -> None:
     )
 
 
-def test_a_whole_mode_search_names_its_contributions_as_asked() -> None:
-    """Whole-mode search reports contributions under the names asked for, aliases included."""
-    found = alphauniverse.search_by_mode(
-        QUERY, ("desi_spectrum", "sdss_table"), anywhere=("desi_spectrum",)
-    )
+def test_a_whole_mode_search_reads_public_names_as_their_modes() -> None:
+    """Public modality names search their internal modes, the redshift aliases included."""
+    found = alphauniverse.search_by_mode(QUERY, ("ls_table", "sdss_table"))
 
-    assert found.modality_scores.keys() == {"desi_spectrum", "sdss_table"}
+    expected = mode_search.search(
+        pql.ModeQuery(galaxy=0, modes=frozenset({"ls_table", REDSHIFT}))
+    )
+    assert found.galaxies == [f"galaxy-{galaxy}" for galaxy in expected.galaxies]
+    np.testing.assert_array_equal(found.scores, expected.scores)
 
 
 def test_a_text_search_gives_every_mode_s_contribution_by_public_name(

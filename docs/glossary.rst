@@ -77,4 +77,4 @@ Glossary
       Tencent's model that places images, plots and text in one space, so that a picture and a description of it lie close together; text search uses its 9-billion-parameter version, cut to 1,024 dimensions. See :doc:`methods/text-search`.
 
    whole-mode search
-      Search over every slot of each chosen :term:`mode`, ranked from the modes' :term:`token embeddings <token embedding>`. See :doc:`methods/similarity-search`.
+      Search over every slot of each chosen :term:`mode` at once, ranked by the mean of each galaxy's :term:`slot vectors <slot vector>` before normalizing. See :doc:`methods/similarity-search`.

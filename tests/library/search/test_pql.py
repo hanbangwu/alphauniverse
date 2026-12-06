@@ -20,8 +20,6 @@ from alphauniverse.config import (
     WIDTHS,
 )
 from alphauniverse.predictions import store as predictions_store
-from alphauniverse.predictions.build.embeddings import generate_token_embeddings
-from alphauniverse.predictions.build.grams import generate_token_grams
 from alphauniverse.search import pql
 from tests.products import (
     COVERAGE,
@@ -29,7 +27,6 @@ from tests.products import (
     ArrayRows,
     Fakes,
     fakes,
-    random_predicted,
     using,
     write_predictions,
     write_tokens,
@@ -66,12 +63,6 @@ def store() -> Iterator[Fakes]:
 @pytest.fixture(scope="module")
 def stored(store: Fakes) -> ArrayRows:
     return store.predictions.take(np.arange(GALAXIES))
-
-
-@pytest.fixture(scope="module")
-def whole_modes(store: Fakes) -> None:
-    generate_token_grams()
-    generate_token_embeddings()
 
 
 def dense(rows: ArrayRows, mode: str, kept: int) -> np.ndarray:
@@ -133,166 +124,88 @@ def peaks(rows: ArrayRows, mode: str, galaxy: int) -> np.ndarray:
     return np.log(own(rows, mode, galaxy).max(axis=-1))
 
 
-def standardized(sums: dict[str, np.ndarray]) -> np.ndarray:
-    return np.mean(
-        [(values - values.mean()) / values.std() for values in sums.values()], axis=0
-    )
-
-
-def ranking(expected: np.ndarray, galaxy: int) -> list[int]:
-    others = np.delete(np.arange(len(expected)), galaxy)
-    return [galaxy, *others[np.argsort(-expected[others], kind="stable")].tolist()]
-
-
-def test_matches_rank_by_the_mean_standardized_log_overlap_sum_of_each_selected_mode(
-    stored: ArrayRows,
-) -> None:
-    """Patch search scores and ranks by the mean standardized log-overlap sum over modes."""
-    found = pql.search(pql.Query(galaxy=GALAXY, **SELECTION, matches=GALAXIES - 1))
-
-    sums = {
-        mode: slot_agreements(stored, mode, GALAXY)[:, slots].sum(axis=1)
-        for mode, slots in SELECTED.items()
-    }
-    expected = standardized(sums)
-    assert found.galaxies.tolist() == ranking(expected, GALAXY)
-    np.testing.assert_allclose(found.scores, expected[found.galaxies], atol=4e-6)
-    for mode, values in sums.items():
-        np.testing.assert_allclose(
-            found.sums[mode], values[found.galaxies], rtol=2e-6, err_msg=mode
-        )
-
-
 def test_maps_compare_every_slot_with_the_same_slot_of_the_query_relative_to_its_peak(
     stored: ArrayRows,
 ) -> None:
     """Maps give every slot's overlap with the query's same slot, relative to the query's peak."""
-    found = pql.search(pql.Query(galaxy=GALAXY, **SELECTION, matches=3))
+    forms = pql.galaxy_forms(GALAXY)
+
+    found = pql.maps(forms, pql.slot_peaks(forms), stored)
 
     expected = {
         mode: np.exp(
             slot_agreements(stored, mode, GALAXY) - peaks(stored, mode, GALAXY)
-        )[found.galaxies]
+        )
         for mode in MODES
     }
-    assert found.maps.keys() == {*IMAGE_MODES, *SPECTRUM_MODES, "table_values"}
+    assert found.keys() == {*IMAGE_MODES, *SPECTRUM_MODES, "table_values"}
     for mode in (*IMAGE_MODES, *SPECTRUM_MODES):
-        np.testing.assert_allclose(
-            found.maps[mode], expected[mode], rtol=2e-6, atol=1e-6
-        )
+        np.testing.assert_allclose(found[mode], expected[mode], rtol=2e-6, atol=1e-6)
     np.testing.assert_allclose(
-        found.maps["table_values"],
+        found["table_values"],
         np.hstack([expected[mode] for mode in TABLE_MODES]),
         rtol=2e-6,
         atol=1e-6,
     )
 
 
-def test_a_position_independent_mode_matches_each_selected_slot_at_its_best_slot(
+def test_basket_maps_show_each_slot_s_best_overlap_with_a_selected_slot(
     stored: ArrayRows,
 ) -> None:
-    """Anywhere matching scores, maps and positions each selected slot at the other galaxy's best slot."""
+    """Basket maps give each slot's best overlap with any selected slot relative to that slot's peak, and each selected slot's best position."""
     selected = {"ls_image": [0, 17, 300], "desi_spectrum": [40, 41, 42]}
-    query = pql.Query(
-        galaxy=GALAXY,
-        **{mode: tuple(slots) for mode, slots in selected.items()},
-        anywhere=tuple(selected),
-        matches=GALAXIES - 1,
+    chosen = {mode: np.array(slots) for mode, slots in selected.items()}
+    peaks_found = pql.slot_peaks(pql.galaxy_forms(GALAXY))
+
+    shown, positions = pql.basket_maps(
+        GALAXY, stored, chosen, pql.selected_peaks(peaks_found, chosen)
     )
 
-    found = pql.search(query)
-
-    sums = {
-        mode: best_agreements(stored, mode, GALAXY, slots).sum(axis=1)
-        for mode, slots in selected.items()
-    }
-    assert found.galaxies.tolist() == ranking(standardized(sums), GALAXY)
     for mode, slots in selected.items():
+        overlaps = best_overlaps(stored, mode, GALAXY, slots)
         np.testing.assert_allclose(
-            found.sums[mode], sums[mode][found.galaxies], rtol=2e-6, err_msg=mode
-        )
-        overlaps = best_overlaps(stored, mode, GALAXY, slots)[found.galaxies]
-        np.testing.assert_allclose(
-            found.maps[mode],
+            shown[mode],
             (overlaps / own(stored, mode, GALAXY)[slots].max(axis=-1)).max(axis=-1),
             rtol=2e-6,
             atol=1e-6,
             err_msg=mode,
         )
-        np.testing.assert_array_equal(found.positions[mode], overlaps.argmax(axis=1))
+        np.testing.assert_array_equal(positions[mode], overlaps.argmax(axis=1))
 
 
-def test_one_mode_similarity_is_the_mean_overlap_fraction_of_the_query_s_peak(
-    stored: ArrayRows,
-) -> None:
-    """Similarity is the geometric mean, over selected slots, of overlap relative to the query's peak."""
-    found = pql.search(pql.Query(galaxy=GALAXY, table_values=(2, 6), matches=3))
-
-    fractions = (
-        slot_agreements(stored, "ls_table", GALAXY) - peaks(stored, "ls_table", GALAXY)
-    )[:, [1, 5]]
-    np.testing.assert_allclose(
-        found.similarity, np.exp(fractions.mean(axis=1))[found.galaxies], rtol=1e-6
-    )
-
-
-def test_with_certain_codes_matches_rank_by_how_many_selected_tokens_agree(
-    products: Fakes,
-) -> None:
-    """With certain codes, a match's score counts its disagreeing tokens at the float32 floor."""
-    agreeing = [4, 2, 0, 4, 1, 3]
-    slots = np.arange(LegacySurveyImage.num_tokens)
-
-    def certain(galaxy: int) -> dict[str, np.ndarray]:
-        found = random_predicted(galaxy)
-        codes = np.where(slots < agreeing[galaxy], slots, slots + 1)
-        logits = np.full_like(found["tok_image"], -1e4)
-        logits[slots, codes] = 0
-        return found | {"tok_image": logits}
-
-    write_tokens()
-    write_predictions(GALAXIES, certain)
-
-    found = pql.search(pql.Query(galaxy=0, ls_image=(0, 1, 2, 3), matches=5))
-
-    assert found.galaxies.tolist() == [0, 3, 5, 1, 4, 2]
-    np.testing.assert_allclose(
-        found.scores,
-        (4 - np.array(agreeing)[found.galaxies]) * np.log(PROBABILITY_FLOOR),
-        rtol=1e-6,
-    )
-
-
-def test_predicted_lists_the_selected_observations_each_galaxy_lacks(
+def test_predicted_lists_the_needed_observations_each_galaxy_lacks(
     store: Fakes,
 ) -> None:
-    """Results list, per galaxy, the selected observations it lacks, the query included."""
-    found = pql.search(
-        pql.Query(galaxy=1, hsc_image=(0,), table_values=(0,), matches=5)
-    )
+    """Predicted lists, per galaxy, the observations its modes need that it lacks."""
+    galaxies = np.arange(GALAXIES)
 
-    assert found.galaxies[0] == 1
-    assert found.predicted == [
+    found = pql.predicted({"hsc_image", "desi_spectrum"}, galaxies)
+
+    assert found == [
         [
             survey
             for survey in OBSERVATIONS
-            if survey in {"hsc", REDSHIFT} and not COVERAGE[survey][galaxy]
+            if survey in {"hsc", "desi"} and not COVERAGE[survey][galaxy]
         ]
-        for galaxy in found.galaxies.tolist()
+        for galaxy in galaxies.tolist()
     ]
 
 
-def test_observed_only_drops_galaxies_lacking_a_selected_observation(
+def test_ranked_puts_the_query_first_and_drops_galaxies_lacking_a_required_observation(
     store: Fakes,
 ) -> None:
-    """observed_only keeps only galaxies with every selected observation."""
-    found = pql.search(
-        pql.Query(galaxy=1, hsc_image=(0,), observed_only=True, matches=5)
-    )
+    """Ranking puts the query first, then the others by descending score, keeping only those observed in every required survey."""
+    scored = np.arange(GALAXIES, dtype=np.float32)
 
-    assert found.galaxies[0] == 1
-    assert sorted(found.galaxies[1:].tolist()) == [
-        galaxy for galaxy, present in enumerate(COVERAGE["hsc"]) if present
+    found = pql.ranked(scored, 1, GALAXIES, ("hsc_image",))
+
+    assert found.tolist() == [
+        1,
+        *[
+            galaxy
+            for galaxy in range(GALAXIES - 1, -1, -1)
+            if galaxy != 1 and COVERAGE["hsc"][galaxy]
+        ],
     ]
 
 
@@ -357,36 +270,3 @@ def test_position_independent_saliency_uses_each_slot_s_best_overlap(
         np.delete(values, GALAXY, axis=0), selected_columns(SELECTED)
     )
     np.testing.assert_allclose(found, expected, atol=2e-4)
-
-
-def test_at_full_rank_a_whole_mode_search_scores_as_a_search_selecting_every_token(
-    stored: ArrayRows, whole_modes: None
-) -> None:
-    """At full rank, whole-mode search ranks and scores as patch search with every token selected."""
-    modes = {"desi_spectrum", "ls_table", REDSHIFT}
-    query = pql.ModeQuery(
-        galaxy=GALAXY, modes=modes, anywhere={"desi_spectrum"}, matches=GALAXIES - 1
-    )
-
-    found = pql.mode_search(query)
-
-    expected = standardized(
-        {
-            "desi_spectrum": best_agreements(
-                stored, "desi_spectrum", GALAXY, list(range(WIDTHS["desi_spectrum"]))
-            ).sum(axis=1),
-            "ls_table": slot_agreements(stored, "ls_table", GALAXY).sum(axis=1),
-            REDSHIFT: slot_agreements(stored, REDSHIFT, GALAXY).sum(axis=1),
-        }
-    )
-    assert found.galaxies.tolist() == ranking(expected, GALAXY)
-    np.testing.assert_allclose(found.scores, expected[found.galaxies], atol=4e-6)
-    np.testing.assert_allclose(sum(found.contributions.values()), found.scores)
-    assert found.predicted == [
-        [
-            survey
-            for survey in OBSERVATIONS
-            if survey in {"ls", "desi", REDSHIFT} and not COVERAGE[survey][galaxy]
-        ]
-        for galaxy in found.galaxies.tolist()
-    ]

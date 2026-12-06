@@ -19,7 +19,6 @@ from alphauniverse.config import (
 )
 from alphauniverse.encoding.store import object_ids
 from alphauniverse.predictions.build.grams import GRAMS_STORE
-from alphauniverse.predictions.whole_mode import TOKEN_SEARCH_STORE
 
 
 class TokenEmbeddings(Protocol):
@@ -110,21 +109,6 @@ def saved(name: str, found: dict[str, torch.Tensor]) -> None:
 def generate_token_embeddings() -> None:
     for name in tqdm(GRAM_NAMES, desc="token embeddings"):
         saved(name, embedding(loaded(name)))
-    generate_token_search()
-
-
-def generate_token_search() -> None:
-    for name in GRAM_NAMES:
-        found = TOKEN_EMBEDDINGS_STORE.parts(name)
-        TOKEN_SEARCH_STORE.save(
-            name,
-            object_ids(),
-            {
-                "queries": found["queries"][:, :SEARCH_RANK],
-                "galleries": found["galleries"][:, :SEARCH_RANK],
-                "offsets": found["offsets"],
-            },
-        )
 
 
 def galleries(name: str) -> np.ndarray:

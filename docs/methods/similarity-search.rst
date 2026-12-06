@@ -52,17 +52,16 @@ An overlap is at most the query's most probable code, :math:`\hat p_{q,s} = \max
 Whole modes
 -----------
 
-A :term:`whole-mode search` selects every slot of each chosen mode and adds the log overlaps of the mode's slots:
+A :term:`whole-mode search` compares whole modes. In each AION modality :math:`a` a galaxy has one vector, the mean of its slots' vectors before normalizing:
 
 .. math::
 
-   T_m(g) = \sum_{s} \log O_s(q, g).
+   m_{g,a} = \frac{1}{|a|} \sum_{s \in a} \sum_t p_{g,s}(t)\, e_t.
 
-It reads :math:`T_m` from a precomputed summary of every pair of galaxies, which matches it up to a constant. So that 576 image cells do not outweigh one redshift, each mode's :math:`T_m` is standardized over all galaxies and the :math:`M` modes are averaged:
+A catalog value and the redshift are each an AION modality of one slot. Each AION modality's mean vectors form an :term:`inverted file index` of their own, with :math:`\lfloor 4\sqrt{N} \rfloor` clusters for :math:`N` galaxies, searched as above with 16 clusters per modality. A galaxy scores its best match over the AION modalities :math:`A` of the chosen modes:
 
 .. math::
 
-   \text{score}(g) = \frac{1}{M} \sum_{m=1}^{M}
-   \frac{T_m(g) - \langle T_m \rangle}{\sigma(T_m)}.
+   \text{score}(g) = \max_{a \in A} \frac{m_{q,a} \cdot m_{g,a}}{\lVert m_{q,a} \rVert\, \lVert m_{g,a} \rVert}.
 
-With **Any position**, an image or spectrum slot keeps its best overlap with any slot of the other galaxy's image or spectrum, :math:`\max_{s'} \log O(p_{q,s}, p_{g,s'})` :cite:p:`khattab2020colbert`. Each match shows each mode's standardized score divided by :math:`M`, its contribution, so the contributions sum to the score.
+The mean ignores where each slot sits.

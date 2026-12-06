@@ -4,12 +4,12 @@ from huggingface_hub import HfApi
 
 from alphauniverse import config
 from alphauniverse.config import (
+    AION_MODALITIES,
     DATASET_AUTHOR,
     DATASET_NAME,
     DATASET_REVISION,
     GRAM_NAMES,
     MODES,
-    SLOT_INDEXES,
     STORES,
 )
 from alphauniverse.encoding.build.encode import generate_embeddings
@@ -21,6 +21,7 @@ from alphauniverse.predictions.build.embeddings import (
 from alphauniverse.predictions.build.grams import generate_token_grams
 from alphauniverse.predictions.build.predictions import generate_predictions
 from alphauniverse.search.build.slot_index import generate_slot_index
+from alphauniverse.search.build.whole_mode_index import generate_whole_mode_index
 from alphauniverse.text_search.build.text_regression import (
     generate_text_vectors,
     train_text_regression,
@@ -30,11 +31,7 @@ STEPS = {
     generate_embeddings: STORES,
     generate_predictions: ("probabilities", "probability_basis"),
     generate_token_grams: tuple(f"token_gram_{name}" for name in GRAM_NAMES),
-    generate_token_embeddings: tuple(
-        f"token_{kind}_{name}"
-        for kind in ("embedding", "search")
-        for name in GRAM_NAMES
-    ),
+    generate_token_embeddings: tuple(f"token_embedding_{name}" for name in GRAM_NAMES),
     generate_joint_embedding: ("joint_embedding",),
     generate_aion_predictions: tuple(f"aion_prediction_{mode}" for mode in MODES),
     train_text_regression: (
@@ -44,10 +41,20 @@ STEPS = {
         "text_bases",
     ),
     generate_text_vectors: ("text_vectors", "text_query_mean"),
-    generate_slot_index: (
-        "slot_master_menu",
-        *(f"slot_menus_{key}" for keys in SLOT_INDEXES.values() for key in keys),
-    ),
+    **{
+        step: (
+            f"{index}_master_menu",
+            *(
+                f"{index}_menus_{key}"
+                for keys in AION_MODALITIES.values()
+                for key in keys
+            ),
+        )
+        for step, index in (
+            (generate_slot_index, "slot"),
+            (generate_whole_mode_index, "whole_mode"),
+        )
+    },
 }
 
 

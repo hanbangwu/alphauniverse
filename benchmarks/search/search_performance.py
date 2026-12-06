@@ -1,6 +1,5 @@
-"""Time similarity search from a selection: each stage of a search, whole searches
-and an any-position search, for the checked-out commit and the stored report's
-fastest version.
+"""Time similarity search from a selection: each stage of a search and whole
+searches, for the checked-out commit and the stored report's fastest version.
 """
 
 import argparse
@@ -21,7 +20,7 @@ from typing import Any
 import numpy as np
 
 from alphauniverse import config
-from alphauniverse.search import pql
+from alphauniverse.search import pql, slot_search
 from benchmarks.common import (
     IMAGE_TOKENS,
     elapsed,
@@ -33,16 +32,7 @@ from benchmarks.common import (
     write_report,
 )
 
-STAGES = [
-    "selection",
-    "forms",
-    "sums",
-    "combine",
-    "similarity",
-    "order",
-    "maps",
-    "predicted",
-]
+STAGES = ["selection", "scores", "combine", "order", "maps", "predicted"]
 MATCHES = (32, 64, 128)
 RUNS = 30
 SOURCES = ["src", "benchmarks"]
@@ -59,18 +49,20 @@ def stage_times(query: pql.Query) -> dict[str, float]:
     marks = [time.perf_counter()]
     selected = pql.selection(query)
     marks.append(time.perf_counter())
-    forms = pql.galaxy_forms(query.galaxy)
-    peaks = pql.slot_peaks(forms)
+    totals = [
+        slot_search.mode_scores(query.galaxy, mode, slots)
+        for mode, slots in selected.items()
+    ]
     marks.append(time.perf_counter())
-    totals = pql.mode_totals(query.galaxy, selected, {})
-    marks.append(time.perf_counter())
-    scored = pql.combine(totals)
-    marks.append(time.perf_counter())
-    pql.similarity(pql.fractions(pql.selected_peaks(peaks, selected), totals))
+    scored = np.max(totals, axis=0)
     marks.append(time.perf_counter())
     galaxies = pql.ranked(scored, query.galaxy, query.matches, ())
     marks.append(time.perf_counter())
-    pql.maps(forms, peaks, pql.PREDICTIONS_STORE.take(galaxies))
+    forms = pql.galaxy_forms(query.galaxy)
+    peaks = pql.slot_peaks(forms)
+    rows = pql.PREDICTIONS_STORE.take(galaxies)
+    pql.maps(forms, peaks, rows)
+    pql.basket_maps(query.galaxy, rows, selected, pql.selected_peaks(peaks, selected))
     marks.append(time.perf_counter())
     pql.predicted(selected, galaxies)
     marks.append(time.perf_counter())
@@ -82,18 +74,8 @@ def stage_times(query: pql.Query) -> dict[str, float]:
 
 def whole_searches(runs: int, matches: int) -> dict[str, Any]:
     batch = queries(runs + 1, IMAGE_TOKENS, matches)
-    pql.search(batch[0])
-    return summary([elapsed(partial(pql.search, query)) for query in batch[1:]])
-
-
-def anywhere_times(runs: int) -> dict[str, Any]:
-    searches = [
-        elapsed(
-            partial(pql.search, query.model_copy(update={"anywhere": ("ls_image",)}))
-        )
-        for query in queries(runs + 1, IMAGE_TOKENS, MATCHES[0])
-    ]
-    return {"search": summary(searches[1:])}
+    slot_search.search(batch[0])
+    return summary([elapsed(partial(slot_search.search, query)) for query in batch[1:]])
 
 
 def stages(runs: int, matches: int = MATCHES[0]) -> dict[str, Any]:
@@ -119,7 +101,6 @@ def stages(runs: int, matches: int = MATCHES[0]) -> dict[str, Any]:
         "searches": {
             f"matches={asked}": whole_searches(runs, asked) for asked in MATCHES
         },
-        "anywhere": anywhere_times(runs),
         "memory": memory(),
     }
 

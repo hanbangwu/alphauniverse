@@ -27,7 +27,7 @@ Does similarity search find galaxies that are physically alike? ``search_quality
 Speed
 ~~~~~
 
-``search_performance`` times the checked-out commit and, when its code differs, the stored report's fastest version, alternating them so neither always runs first. Every figure is from one process: the median time of each stage of a search, whole searches with 4 image cells at 32, 64 and 128 matches, and an any-position search over 4 image cells.
+``search_performance`` times the checked-out commit and, when its code differs, the stored report's fastest version, alternating them so neither always runs first. Every figure is from one process: the median time of each stage of a search, and whole searches with 4 image cells at 32, 64 and 128 matches. Searches stream the index from Hugging Face.
 
 .. bokeh-plot::
    :source-position: none
@@ -98,7 +98,7 @@ For each mode and for the two full-object scores of ``token_embedding_quality``,
 Speed
 ~~~~~
 
-``mode_search_performance`` times loading the 256-component copies of the token embeddings, then searches over all seven modes at 32 matches, at the same place and at any position: the ranking, the maps, the missing-data marks and the whole search.
+``mode_search_performance`` times loading the whole-mode master menu, then searches over all seven modes at 32 matches: the scores, the ranking, the maps, the missing-data marks and the whole search. Searches stream the index from Hugging Face.
 
 .. bokeh-plot::
    :source-position: none

@@ -11,7 +11,7 @@ from alphauniverse import config
 from alphauniverse.config import AION_SPECTRUM_GRID, REDSHIFT
 from alphauniverse.encoding.store import object_ids, rows
 from alphauniverse.predictions.store import AION_PREDICTIONS_STORE
-from alphauniverse.search import pql, slot_search
+from alphauniverse.search import mode_search, pql, slot_search
 from alphauniverse.text_search.text_search import (
     TextQuery,
     embed_query,
@@ -143,9 +143,8 @@ class SearchByModeResults:
     galaxies : list of str
         Legacy Survey ``object_id`` of each galaxy.
     scores : numpy.ndarray
-        Score the galaxies are ranked by.
-    modality_scores : dict of str to numpy.ndarray
-        Each modality's contribution to ``scores``.
+        Score the galaxies are ranked by: the highest cosine similarity, over
+        the chosen modalities, between the two galaxies' mean token vectors.
     maps : dict of str to numpy.ndarray
         As in :class:`SearchByPatchResults`.
     predicted : list of list of str
@@ -154,7 +153,6 @@ class SearchByModeResults:
 
     galaxies: list[GalaxyId]
     scores: np.ndarray
-    modality_scores: dict[Mode, np.ndarray]
     maps: dict[Mode, np.ndarray]
     predicted: list[list[Mode]]
 
@@ -439,14 +437,16 @@ def search_by_mode(
     galaxy: GalaxyId,
     modes: Collection[Mode],
     *,
-    anywhere: Collection[TokenMode] = (),
     observed_only: bool = False,
     matches: int = 32,
 ) -> SearchByModeResults:
-    """Find galaxies whose AION predictions agree with a galaxy's over whole modalities.
+    """Find galaxies whose AION predictions are like a galaxy's over a whole modality.
 
-    This approximates :func:`search_by_patch` with every token of each
-    modality selected, from scores precomputed for every pair of galaxies.
+    Each galaxy has one vector per AION modality: the mean of its tokens'
+    vectors, as :func:`search_by_patch` builds them, unnormalized. Each
+    modality has an inverted file index of these vectors, streamed like
+    :func:`search_by_patch`'s; each catalog value and the redshift is its own
+    AION modality. A galaxy scores its best match over the chosen modalities.
 
     Parameters
     ----------
@@ -455,13 +455,11 @@ def search_by_mode(
     modes : collection of str
         Modalities to compare, at least one. ``"desi_table"`` and
         ``"sdss_table"`` both name the redshift token.
-    anywhere : collection of str
-        Image and spectrum modalities in ``modes`` matched at any token
-        position.
     observed_only : bool
         Drop galaxies lacking any of ``modes``.
     matches : int
-        Number of matches, 1 to 128.
+        Number of matches, 1 to 128. Fewer come back when the clusters
+        searched hold fewer galaxies.
 
     Returns
     -------
@@ -470,14 +468,12 @@ def search_by_mode(
     Raises
     ------
     ValueError
-        If the galaxy is unknown, ``modes`` is empty, or ``anywhere`` names a
-        modality outside ``modes``.
+        If the galaxy is unknown or ``modes`` is empty.
     """
-    found = pql.mode_search(
+    found = mode_search.search(
         pql.ModeQuery(
             galaxy=row(galaxy),
             modes=frozenset(INTERNAL_MODES[name] for name in modes),
-            anywhere=frozenset(anywhere),
             observed_only=observed_only,
             matches=matches,
         )
@@ -485,7 +481,6 @@ def search_by_mode(
     return SearchByModeResults(
         identified(found.galaxies),
         found.scores,
-        public(found.contributions, modes),
         by_modality(found.maps),
         lacking(found.predicted, modes),
     )

@@ -10,6 +10,7 @@ from typing import Any
 
 import numpy as np
 import pyarrow as pa
+import torch.nn.functional as F
 from scipy.stats import bootstrap
 
 from alphauniverse.config import (
@@ -22,7 +23,7 @@ from alphauniverse.config import (
 from alphauniverse.encoding import store as encoding
 from alphauniverse.encoding.store import TOKENS_STORE
 from alphauniverse.predictions import store as predictions
-from alphauniverse.search import pql
+from alphauniverse.search import pql, slot_search
 from benchmarks.common import (
     TABLE_VALUES,
     environment,
@@ -45,12 +46,24 @@ NEAR = 0.01
 
 
 def all_scores(query: pql.Query) -> np.ndarray:
-    selected = pql.selection(query)
-    return pql.combine(
-        pql.mode_totals(
-            query.galaxy, selected, pql.positional_slots(selected, query.anywhere)
-        )
+    return np.max(
+        [
+            slot_search.mode_scores(query.galaxy, mode, slots)
+            for mode, slots in pql.selection(query).items()
+        ],
+        axis=0,
     )
+
+
+def exact_scores(rows: predictions.PredictionRows, query: pql.Query) -> np.ndarray:
+    ((mode, slots),) = pql.selection(query).items()
+    tables = slot_search.tables(mode)
+    queries = slot_search.slot_embeddings(predictions.row(query.galaxy), mode, tables)
+    vectors = slot_search.slot_embeddings(rows, mode, tables)
+    similarities = (
+        F.normalize(vectors, dim=-1) @ F.normalize(queries[0, slots], dim=-1).T
+    )
+    return similarities.amax(dim=(1, 2)).numpy(force=True)
 
 
 def selections(galaxy: int, rng: np.random.Generator) -> dict[str, pql.Query]:
@@ -171,9 +184,7 @@ def benchmark_search_quality(sample: int) -> dict[str, Any]:
             if not (query.desi_spectrum or query.sdss_spectrum):
                 continue
 
-            selected = pql.selection(query)
-            forms = pql.query_forms(predictions.row(query.galaxy), selected)
-            unseen = next(iter(pql.sums(hidden_rows, selected, forms).values()))
+            unseen = exact_scores(hidden_rows, query)
             values["identity"].append(
                 float((np.delete(scores, galaxy) > unseen[position]).sum() < TOP)
             )

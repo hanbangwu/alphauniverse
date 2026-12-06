@@ -6,9 +6,9 @@ import torch
 import torch.nn.functional as F
 
 from alphauniverse.config import (
+    AION_MODALITIES,
     IMAGE_MODES,
     PROBED_CLUSTERS,
-    SLOT_INDEXES,
     SPECTRUM_MODES,
     device,
     galaxy_count,
@@ -23,7 +23,7 @@ from alphauniverse.predictions.store import (
     spectrum_token_coefficients,
 )
 from alphauniverse.search import pql
-from alphauniverse.search.store import SLOT_INDEX_STORE
+from alphauniverse.search.store import SLOT_INDEX_STORE, VectorIndex
 
 
 class SlotResults(NamedTuple):
@@ -35,8 +35,10 @@ class SlotResults(NamedTuple):
     positions: dict[str, np.ndarray]
 
 
-def slot_vectors(rows: PredictionRows, mode: str, tables: torch.Tensor) -> torch.Tensor:
-    """Each galaxy's unit slot vectors in a mode: AION's token embeddings, weighted
+def slot_embeddings(
+    rows: PredictionRows, mode: str, tables: torch.Tensor
+) -> torch.Tensor:
+    """Each galaxy's slot embeddings in a mode: AION's token embeddings, weighted
     by the slot's predicted token distribution.
 
     ``tables`` holds one embedding table for every slot, or one per slot.
@@ -49,43 +51,55 @@ def slot_vectors(rows: PredictionRows, mode: str, tables: torch.Tensor) -> torch
         )
     else:
         found = rows.table_values(mode)
-    probabilities = torch.from_numpy(found).to(tables).transpose(0, 1)
-    return F.normalize((probabilities @ tables).transpose(0, 1), dim=-1)
+    probabilities = torch.from_numpy(found).to(tables)
+    if len(tables) == 1:
+        return probabilities @ tables[0]
+    return torch.einsum("bsv,svd->bsd", probabilities, tables)
 
 
 def covered(mode: str, index: int, slots: np.ndarray) -> np.ndarray:
-    return slots if len(SLOT_INDEXES[mode]) == 1 else slots[slots == index]
+    return slots if len(AION_MODALITIES[mode]) == 1 else slots[slots == index]
 
 
 @cache
-def master_menu() -> dict[str, torch.Tensor]:
+def master_menu(store: VectorIndex) -> dict[str, torch.Tensor]:
     return {
         name: torch.from_numpy(values).to(device(), torch.float32)
-        for name, values in SLOT_INDEX_STORE.master_menu().items()
+        for name, values in store.master_menu().items()
     }
 
 
 def tables(mode: str) -> torch.Tensor:
     return torch.stack(
-        [master_menu()[f"{modality}_embedding"] for modality in SLOT_INDEXES[mode]]
+        [
+            master_menu(SLOT_INDEX_STORE)[f"{modality}_embedding"]
+            for modality in AION_MODALITIES[mode]
+        ]
     )
 
 
-def matched(modality: str, queries: torch.Tensor) -> tuple[np.ndarray, np.ndarray]:
-    centroids = master_menu()[f"{modality}_centroids"]
+def matched(
+    store: VectorIndex, modality: str, queries: torch.Tensor
+) -> tuple[np.ndarray, np.ndarray]:
+    """Each row read near unit ``queries`` and its best cosine similarity to any of them."""
+    centroids = master_menu(store)[f"{modality}_centroids"]
     probed = (queries @ centroids.T).topk(min(PROBED_CLUSTERS, len(centroids))).indices
-    menus = SLOT_INDEX_STORE.menus(modality, probed.unique().tolist())
-    vectors = torch.from_numpy(tensor(menus.column("vector"))).to(queries)
-    best = (vectors @ queries.T).amax(dim=1)
+    menus = store.menus(modality, probed.unique().tolist())
+    vectors = torch.tensor(
+        tensor(menus.column("vector")), dtype=queries.dtype, device=queries.device
+    )
+    best = (F.normalize(vectors, dim=-1) @ queries.T).amax(dim=1)
     return menus.column("galaxy").to_numpy(), best.numpy(force=True)
 
 
 def mode_scores(galaxy: int, mode: str, slots: np.ndarray) -> np.ndarray:
-    queries = slot_vectors(row(galaxy), mode, tables(mode))[0]
+    queries = F.normalize(slot_embeddings(row(galaxy), mode, tables(mode))[0], dim=-1)
     best = np.full(galaxy_count(), -np.inf, np.float32)
-    for index, modality in enumerate(SLOT_INDEXES[mode]):
+    for index, modality in enumerate(AION_MODALITIES[mode]):
         if len(chosen := covered(mode, index, slots)):
-            galaxies, found = matched(modality, queries[torch.from_numpy(chosen)])
+            galaxies, found = matched(
+                SLOT_INDEX_STORE, modality, queries[torch.from_numpy(chosen)]
+            )
             np.maximum.at(best, galaxies, found)
     return best
 

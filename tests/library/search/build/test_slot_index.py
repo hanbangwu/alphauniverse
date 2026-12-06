@@ -4,7 +4,7 @@ import numpy as np
 import pyarrow as pa
 import pytest
 
-from alphauniverse.config import SLOT_INDEXES, WIDTHS, tensor
+from alphauniverse.config import AION_MODALITIES, WIDTHS, tensor
 from alphauniverse.encoding.build import encode as encode_module
 from alphauniverse.predictions.store import dense_image_tokens
 from alphauniverse.search.build.slot_index import generate_slot_index
@@ -37,7 +37,7 @@ def test_every_slot_of_every_galaxy_is_in_exactly_one_cluster_of_its_modality(
     index: Fakes,
 ) -> None:
     """Each AION modality's menus hold each of its slots of each galaxy once."""
-    for mode, modalities in SLOT_INDEXES.items():
+    for mode, modalities in AION_MODALITIES.items():
         for column, modality in enumerate(modalities):
             found = menus(index, modality)
             slots = range(WIDTHS[mode]) if len(modalities) == 1 else [column]

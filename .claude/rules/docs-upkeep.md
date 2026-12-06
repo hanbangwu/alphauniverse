@@ -17,7 +17,7 @@ paths:
   | `src/alphauniverse/encoding/build/encode.py`, `src/alphauniverse/predictions/build/predictions.py`, `src/alphauniverse/config.py` | `concepts.rst`, `glossary.rst`, `dev/reference.rst`                            |
   | `src/alphauniverse/predictions/build/{grams,embeddings,aion_predictions}.py`                                                      | `dev/reference.rst`, `glossary.rst`                                            |
   | `src/alphauniverse/predictions/build/observations.py`                                                                             | `dev/reference.rst`, `glossary.rst`                                            |
-  | `src/alphauniverse/search/pql.py`, `src/alphauniverse/predictions/whole_mode.py`                                                  | `methods/similarity-search.rst`, `methods/query-maps.rst`, `dev/reference.rst` |
+  | `src/alphauniverse/search/{pql,slot_search,mode_search,store}.py`, `src/alphauniverse/search/build/*.py`                          | `methods/similarity-search.rst`, `methods/query-maps.rst`, `dev/reference.rst` |
   | `src/alphauniverse/text_search/text_search.py`                                                                                    | `methods/text-search.rst`, `dev/reference.rst`                                 |
   | `src/alphauniverse/text_search/build/{text_views,text_regression}.py`                                                             | `dev/reference.rst`, `glossary.rst`                                            |
   | `src/alphauniverse/dataset/dataset.py`, `scripts/alphauniverse_cosmos.py`                                                         | `index.rst`                                                                    |

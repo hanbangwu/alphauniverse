@@ -28,7 +28,6 @@ from alphauniverse.config import (
 )
 from alphauniverse.encoding import store as encoding_store
 from alphauniverse.predictions import store as predictions_store
-from alphauniverse.predictions import whole_mode
 from alphauniverse.predictions.build import embeddings, grams
 from alphauniverse.predictions.build import predictions as predictions_module
 from alphauniverse.search import store as search_store
@@ -258,18 +257,6 @@ class FakeTokenEmbeddings:
         self.saved[name] = parts
 
 
-class FakeTokenSearch:
-    def __init__(self) -> None:
-        self.saved: dict[str, dict[str, np.ndarray]] = {}
-        self.object_ids: dict[str, pa.Array] = {}
-
-    def parts(self, name: str) -> dict[str, np.ndarray]:
-        return self.saved[name]
-
-    def save(self, name: str, object_ids: pa.Array, parts: dict[str, np.ndarray]):
-        self.object_ids[name], self.saved[name] = object_ids, parts
-
-
 class FakeJointEmbedding:
     def __init__(self) -> None:
         self.object_ids: pa.Array | None = None
@@ -329,8 +316,9 @@ class FakeTextVectors:
         self.mean = mean
 
 
-class FakeSlotIndex:
-    def __init__(self) -> None:
+class FakeIndex:
+    def __init__(self, schema: pa.Schema) -> None:
+        self.schema = schema
         self.arrays: dict[str, np.ndarray] = {}
         self.batches: dict[str, list[pa.RecordBatch]] = {}
 
@@ -339,8 +327,7 @@ class FakeSlotIndex:
 
     def menus(self, modality: str, clusters: list[int]) -> pa.Table:
         return pa.Table.from_batches(
-            [self.batches[modality][cluster] for cluster in clusters],
-            search_store.SLOT_MENU,
+            [self.batches[modality][cluster] for cluster in clusters], self.schema
         )
 
     def save_master_menu(self, arrays: dict[str, np.ndarray]) -> None:
@@ -350,7 +337,7 @@ class FakeSlotIndex:
     def menu_writer(self, modality: str) -> Iterator[search_store.MenuBatches]:
         self.batches[modality] = []
         yield search_store.MenuBatches(
-            SimpleNamespace(write_batch=self.batches[modality].append)
+            SimpleNamespace(write_batch=self.batches[modality].append), self.schema
         )
 
 
@@ -361,12 +348,12 @@ class Fakes(NamedTuple):
     aion_predictions: FakeAionPredictions
     grams: FakeGrams
     token_embeddings: FakeTokenEmbeddings
-    token_search: FakeTokenSearch
     joint_embedding: FakeJointEmbedding
     text_views: FakeTextViews
     text_regression: FakeTextRegression
     text_vectors: FakeTextVectors
-    slot_index: FakeSlotIndex
+    slot_index: FakeIndex
+    whole_mode_index: FakeIndex
 
 
 def stores() -> Fakes:
@@ -377,12 +364,12 @@ def stores() -> Fakes:
         aion_predictions=predictions_store.AION_PREDICTIONS_STORE,
         grams=grams.GRAMS_STORE,
         token_embeddings=embeddings.TOKEN_EMBEDDINGS_STORE,
-        token_search=whole_mode.TOKEN_SEARCH_STORE,
         joint_embedding=embeddings.JOINT_EMBEDDING_STORE,
         text_views=text_views.TEXT_VIEWS_STORE,
         text_regression=text_regression.TEXT_REGRESSION_STORE,
         text_vectors=text_search.TEXT_VECTORS_STORE,
         slot_index=search_store.SLOT_INDEX_STORE,
+        whole_mode_index=search_store.WHOLE_MODE_INDEX_STORE,
     )
 
 
@@ -394,12 +381,12 @@ def fakes() -> Fakes:
         FakeAionPredictions(),
         FakeGrams(),
         FakeTokenEmbeddings(),
-        FakeTokenSearch(),
         FakeJointEmbedding(),
         FakeTextViews(),
         FakeTextRegression(),
         FakeTextVectors(),
-        FakeSlotIndex(),
+        FakeIndex(search_store.SLOT_MENU),
+        FakeIndex(search_store.WHOLE_MODE_MENU),
     )
 
 

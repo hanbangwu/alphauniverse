@@ -14,9 +14,7 @@ generate_predictions                tokens                                      
 generate_token_grams                probabilities, probability_basis            token_gram_<mode>,
                                                                                 token_gram_<mode>_anywhere
 generate_token_embeddings           token_gram_<mode>,                          token_embedding_<mode>,
-                                    token_gram_<mode>_anywhere                  token_embedding_<mode>_anywhere,
-                                                                                token_search_<mode>,
-                                                                                token_search_<mode>_anywhere
+                                    token_gram_<mode>_anywhere                  token_embedding_<mode>_anywhere
 generate_aion_predictions           probabilities, probability_basis            aion_prediction_<mode>
 generate_joint_embedding            token_embedding_<mode>,                     joint_embedding
                                     token_embedding_<mode>_anywhere
@@ -30,6 +28,8 @@ generate_text_vectors               text_regression, text_bases,                
                                     joint_embedding
 generate_slot_index                 probabilities, probability_basis            slot_master_menu,
                                                                                 slot_menus_<modality>
+generate_whole_mode_index           probabilities, probability_basis            whole_mode_master_menu,
+                                                                                whole_mode_menus_<modality>
 =================================== =========================================== =========================================
 
 Every artifact with one row per galaxy holds them in dataset row order, and every reader relies on it without checking, so a build directory must come from one complete run. Each job commits the volume before it returns. The model and codecs load from the latest commit of ``polymathic-ai/aion-base``. Each spectrum reaches the codec followed by one masked sample at wavelength 99,999 with zero flux and inverse variance, which gives the tokens of the codec on AION's ``main`` branch: it pads every spectrum with such samples, to 7,808 for DESI and 4,800 for SDSS, and only the first affects the tokens. AION 0.0.2 does not pad.
@@ -48,9 +48,9 @@ Query map                   ``alphauniverse.saliency``
 Text search                 ``alphauniverse.search_by_text``
 =========================== ========================================
 
-Similarity search runs ``alphauniverse.search.slot_search.search`` and draws its maps with the overlap code in ``search/pql.py``. Each AION modality has its own index (``config.SLOT_INDEXES``): one per image or spectrum survey and one per catalog value and the redshift, 30 in all. ``generate_slot_index`` weights each modality's ``token_emb`` table, rounded to ``float16``, by every slot's dense prediction, clusters the unit vectors with spherical ``faiss.Kmeans`` on a random sample of at most 256 vectors per cluster, on the GPU when there is one, and assigns every vector to its nearest centroid. A search computes its selected slots' vectors from the local ``probabilities`` and the master menu's tables, probes the ``PROBED_CLUSTERS`` (16) nearest centroids of each, and reads only those clusters' record batches.
+Similarity search runs ``alphauniverse.search.slot_search.search`` and draws its maps with the overlap code in ``search/pql.py``. Each AION modality has its own index (``config.AION_MODALITIES``): one per image or spectrum survey and one per catalog value and the redshift, 30 in all. ``generate_slot_index`` weights each modality's ``token_emb`` table, rounded to ``float16``, by every slot's dense prediction, clusters the unit vectors with spherical ``faiss.Kmeans`` on a random sample of at most 256 vectors per cluster, on the GPU when there is one, and assigns every vector to its nearest centroid. A search computes its selected slots' vectors from the local ``probabilities`` and the master menu's tables, probes the ``PROBED_CLUSTERS`` (16) nearest centroids of each, and reads only those clusters' record batches.
 
-A :term:`whole-mode search` ranks from the mode's :term:`token embedding`: :math:`q`'s query vector times every galaxy's gallery vector, both from ``token_search_<mode>`` at 256 components, plus the offsets, gives the mode's :term:`Gram matrix` row up to a constant and the components left out. Each chosen mode's scores, at any position for an image or spectrum mode set to it, are standardized over all galaxies, one mode's too, and averaged.
+A :term:`whole-mode search` runs ``alphauniverse.search.mode_search.search`` over the same 30 AION modalities. ``generate_whole_mode_index`` averages each galaxy's slot embeddings in each modality without normalizing, clusters their directions as ``generate_slot_index`` does, and stores the unnormalized means. A search takes the query galaxy's means from the local ``probabilities`` and the slot master menu's tables, probes 16 centroids per modality, and scores the clusters read by cosine similarity, keeping each galaxy's best over the modalities.
 
 Artifacts
 ---------
@@ -68,11 +68,9 @@ Artifacts
 
 ``probability_basis`` is a safetensors file of each spectrum survey's mean (``float64``, 1024) and top 256 eigenvectors (``float64``, 256 × 1024) of the spectrum token probabilities; a token's distribution is ``mean + coefficients @ directions``. ``generate_predictions`` fits the coefficients against it in ``float64``, and every later prediction must too; search decodes them in ``float32``.
 
-``token_gram_<mode>`` and ``token_gram_<mode>_anywhere`` are safetensors files holding ``gram``, a galaxies × galaxies ``float32`` :term:`Gram matrix`: one for each mode at the same place, and one for each image and spectrum mode at any position. Entry :math:`(q, g)` is the mode score :math:`T_m(g)` of :doc:`/methods/similarity-search` with every slot of the mode selected on :math:`q` and every galaxy read as search reads the query galaxy, so a same-place matrix is symmetric up to rounding. The products run in TF32 with float32 accumulation. The app does not read them.
+``token_gram_<mode>`` and ``token_gram_<mode>_anywhere`` are safetensors files holding ``gram``, a galaxies × galaxies ``float32`` :term:`Gram matrix`: one for each mode at the same place, and one for each image and spectrum mode at any position. Entry :math:`(q, g)` is :math:`\sum_s \log O_s(q, g)` over every slot of the mode, with :math:`O_s` the overlap of :doc:`/methods/similarity-search` (at any position, each slot's best over the other galaxy's slots) and every galaxy read as search reads the query galaxy, so a same-place matrix is symmetric up to rounding. The products run in TF32 with float32 accumulation. The app does not read them.
 
 ``token_embedding_<mode>`` and ``token_embedding_<mode>_anywhere`` are safetensors files of :term:`token embeddings <token embedding>`, one per Gram matrix :math:`K`. With :math:`K_c` the matrix less its row and column means, and :math:`s` and :math:`V` its top 1,024 singular values and right singular vectors: ``queries`` is :math:`K_c V s^{-1/2}` and ``galleries`` is :math:`V s^{1/2}`, galaxies × 1,024 ``float32`` each; ``offsets`` holds :math:`K`'s column means, in ``float32``; ``singular_values`` holds all of :math:`K_c`'s in ``float64``, as square roots of :math:`K_c^\top K_c`'s eigenvalues, so values below about :math:`10^{-8}` of the largest are rounding error. ``queries[q] @ galleries.T + offsets`` ranks the galaxies as row :math:`q` of :math:`K` does, exactly at full rank. A new query's row :math:`k` of scores against every galaxy has the query vector :math:`(k - \bar k - o + \bar o)\, V s^{-1/2}`, with :math:`o` the offsets; for a galaxy's own row this is its stored query vector.
-
-``token_search_<mode>`` and ``token_search_<mode>_anywhere``, from the same job, are tables of the same ``queries`` and ``galleries`` cut to their first 256 components, and ``offsets``. :term:`Whole-mode search` reads them, 392 MB for 17,369 galaxies (11 × 17,369 × (2 × 256 + 1) × 4 bytes).
 
 ``aion_prediction_<mode>`` is a table of every galaxy's :term:`AION prediction` in the mode, ``prediction``, ``float32``, one row per galaxy, observed in the mode or not. An image AION prediction is AION's codec decoding of the expected latent at every cell, :math:`\sum_t p_{g,s}(t)\, z(t)` with the mass beyond the stored codes spread evenly over the rest of the vocabulary, 4 Legacy Survey or 5 HSC bands × 96 × 96 px in the survey's flux units: the job decodes every band in Legacy Survey units and multiplies HSC's by :math:`10^{1.8}`, the inverse of the codec's scaling from HSC's zero point of 27. A spectrum AION prediction is the decoding of the expected latent at every spectral window without the normalization token, 8,704 values on the codec's grid from 3,500 Å in 0.8 Å steps: a shape, since the normalization token is not predicted. A catalog value's or the redshift's AION prediction is the median of its predicted distribution over the codec's bins, each at the value AION decodes it to, its upper edge. The open top bin takes its lower edge instead: AION decodes it to the largest value in the codec's sample of its training data (1.9 × 10⁹ nmgy for ``FLUX_Z``) or to no value. Bins past it decode to no value and are skipped. Decoding runs in IEEE float32.
 
@@ -96,7 +94,13 @@ Artifacts
    :no-index:
    :no-value:
 
-Unlike the other artifacts, the library reads these two from the ``hanbangwu/alphauniverse`` dataset at ``config.SLOT_INDEX_REVISION`` through ``fsspec``, never from ``BUILD_DIR``, and reads only the record batches of the clusters a search probes.
+``whole_mode_master_menu`` holds each AION modality's ``<modality>_centroids`` (clusters × 768, ``float16``). ``whole_mode_menus_<modality>`` has the same layout as the slot menus, each row a galaxy's row and its unnormalized mean vector in ``float16``:
+
+.. autodata:: alphauniverse.search.store.WHOLE_MODE_MENU
+   :no-index:
+   :no-value:
+
+Unlike the other artifacts, the library reads these four from the ``hanbangwu/alphauniverse`` dataset at ``config.INDEX_REVISION`` through ``fsspec``, never from ``BUILD_DIR``, and reads only the record batches of the clusters a search probes.
 
 Tests and CI
 ------------

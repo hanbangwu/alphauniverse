@@ -4,7 +4,7 @@ import numpy as np
 import pyarrow as pa
 import pytest
 
-from alphauniverse.config import SLOT_INDEXES, tensor
+from alphauniverse.config import AION_MODALITIES, tensor
 from alphauniverse.encoding.store import observed
 from alphauniverse.search import pql, slot_search
 from alphauniverse.search.build.slot_index import generate_slot_index
@@ -33,11 +33,11 @@ def index(random_weights: None) -> Iterator[Fakes]:
 def exhaustive(index: Fakes, selected: dict[str, np.ndarray]) -> np.ndarray:
     best = np.full(GALAXIES, -np.inf)
     for mode, slots in selected.items():
-        for column, modality in enumerate(SLOT_INDEXES[mode]):
+        for column, modality in enumerate(AION_MODALITIES[mode]):
             found = pa.Table.from_batches(index.slot_index.batches[modality])
             galaxies = found["galaxy"].to_numpy()
             own = (galaxies == GALAXY) & np.isin(found["slot"].to_numpy(), slots)
-            if len(SLOT_INDEXES[mode]) > 1:
+            if len(AION_MODALITIES[mode]) > 1:
                 own &= found["slot"].to_numpy() == column
             vectors = tensor(found.column("vector")).astype(np.float32)
             similarities = (vectors @ vectors[own].T).max(axis=1, initial=-np.inf)

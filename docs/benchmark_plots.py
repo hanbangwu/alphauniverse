@@ -363,9 +363,6 @@ def search_performance():
     timings = {
         f"whole search, {matches.replace('=', ' ')}": figures
         for matches, figures in current["searches"].items()
-    } | {
-        f"any-position {name.replace('_', ' ')}": figures
-        for name, figures in current["anywhere"].items()
     }
     versions = ", ".join(
         f"{name} <code>{commit[:7]}</code>" for name, commit in found["commits"].items()

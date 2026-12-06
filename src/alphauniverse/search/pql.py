@@ -39,7 +39,6 @@ from alphauniverse.predictions.store import (
     spectrum_token_coefficients,
     top_image_tokens,
 )
-from alphauniverse.predictions.whole_mode import contributions, whole_mode_totals
 
 OBSERVED_IN = {
     mode: survey for mode, survey in MODE_SURVEYS.items() if survey in OBSERVATIONS
@@ -111,35 +110,8 @@ class Query(Selection):
 class ModeQuery(BaseModel):
     galaxy: GalaxyIndex
     modes: Annotated[frozenset[ModeName], Field(min_length=1)]
-    anywhere: frozenset[TokenMode] = frozenset()
     observed_only: bool = False
     matches: Matches = 32
-
-    @model_validator(mode="after")
-    def searches_anywhere_only_in_selected_modes(self) -> Self:
-        if missing := self.anywhere - self.modes:
-            raise ValueError(
-                f"any position names unselected {', '.join(sorted(missing))}"
-            )
-        return self
-
-
-class Results(NamedTuple):
-    galaxies: np.ndarray
-    scores: np.ndarray
-    similarity: np.ndarray
-    sums: dict[str, np.ndarray]
-    predicted: list[list[str]]
-    maps: dict[str, np.ndarray]
-    positions: dict[str, np.ndarray]
-
-
-class ModeResults(NamedTuple):
-    galaxies: np.ndarray
-    scores: np.ndarray
-    contributions: dict[str, np.ndarray]
-    predicted: list[list[str]]
-    maps: dict[str, np.ndarray]
 
 
 class Agreements(NamedTuple):
@@ -312,46 +284,10 @@ def basket_maps(
     return shown, positions
 
 
-def basket_sums(galaxy: int, selected: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
-    return {
-        mode: basket_sum(galaxy, mode, tuple(slots.tolist()))
-        for mode, slots in selected.items()
-    }
-
-
-@lru_cache(maxsize=AGREEMENT_GALAXIES)
-def basket_sum(galaxy: int, mode: str, slots: tuple[int, ...]) -> np.ndarray:
-    with BUILDING:
-        form = query_forms(row(galaxy), {mode: np.array(slots)})[mode]
-        return threaded(
-            lambda rows: best_log_overlaps(rows, mode, form).sum(axis=1),
-            PREDICTIONS_STORE.batches(),
-        )
-
-
 def slot_peaks(forms: dict[str, np.ndarray]) -> np.ndarray:
     return np.concatenate(
         [np.log(distributions(mode, forms[mode]).max(axis=-1)) for mode in MODES]
     )
-
-
-def sums(
-    rows: PredictionRows,
-    selected: dict[str, np.ndarray],
-    forms: dict[str, np.ndarray],
-) -> dict[str, np.ndarray]:
-    return {
-        mode: log_overlaps(rows, mode, slots, forms[mode]).sum(
-            axis=-1, dtype=np.float64
-        )
-        for mode, slots in selected.items()
-    }
-
-
-def combine(totals: dict[str, np.ndarray]) -> np.ndarray:
-    if len(totals) == 1:
-        return next(iter(totals.values()))
-    return sum(contributions(totals).values())
 
 
 @lru_cache(maxsize=AGREEMENT_GALAXIES)
@@ -389,35 +325,10 @@ def products(values: np.ndarray, weights: np.ndarray) -> np.ndarray:
     return total
 
 
-def column_sums(galaxy: int, selected: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
-    forms = query_forms(row(galaxy), selected)
-    batches = [sums(rows, selected, forms) for rows in PREDICTIONS_STORE.batches()]
-    return {
-        mode: np.concatenate([batch[mode] for batch in batches]) for mode in selected
-    }
-
-
 def selected_peaks(
     peaks: np.ndarray, selected: dict[str, np.ndarray]
 ) -> dict[str, np.ndarray]:
     return {mode: peaks[OFFSETS[mode] + slots] for mode, slots in selected.items()}
-
-
-def mode_totals(
-    galaxy: int,
-    selected: dict[str, np.ndarray],
-    positional: dict[str, np.ndarray],
-) -> dict[str, np.ndarray]:
-    aligned = {
-        mode: slots for mode, slots in selected.items() if mode not in positional
-    }
-    return column_sums(galaxy, aligned) | basket_sums(galaxy, positional)
-
-
-def positional_slots(
-    selected: dict[str, np.ndarray], anywhere: tuple[str, ...]
-) -> dict[str, np.ndarray]:
-    return {mode: selected[mode] for mode in anywhere}
 
 
 def columns(selected: dict[str, np.ndarray]) -> np.ndarray:
@@ -495,23 +406,6 @@ def partial_correlations(
     return np.clip(np.nan_to_num(partial, nan=0), -1, 1).astype(np.float32)
 
 
-def fractions(
-    peaks: dict[str, np.ndarray], totals: dict[str, np.ndarray]
-) -> dict[str, np.ndarray]:
-    return {
-        mode: (values - peaks[mode].sum()) / len(peaks[mode])
-        for mode, values in totals.items()
-    }
-
-
-def similarity(shares: dict[str, np.ndarray]) -> np.ndarray:
-    if len(shares) == 1:
-        return np.exp(next(iter(shares.values())))
-    weights = {mode: 1 / values.std() for mode, values in shares.items()}
-    weighted = sum(weights[mode] * values for mode, values in shares.items())
-    return np.exp(weighted / sum(weights.values()))
-
-
 def predicted(modes: Iterable[str], galaxies: np.ndarray) -> list[list[str]]:
     needed = {OBSERVED_IN[mode] for mode in modes if mode in OBSERVED_IN}
     return [
@@ -532,51 +426,3 @@ def ranked(
     for column in {OBSERVED_IN[mode] for mode in required}:
         kept &= observed(column)[order]
     return np.concatenate(([galaxy], order[kept][:matches]))
-
-
-def search(query: Query) -> Results:
-    selected = selection(query)
-    positional = positional_slots(selected, query.anywhere)
-    forms = galaxy_forms(query.galaxy)
-    peaks = slot_peaks(forms)
-    totals = mode_totals(query.galaxy, selected, positional)
-    scored = combine(totals)
-    shares = fractions(selected_peaks(peaks, selected), totals)
-    galaxies = ranked(
-        scored, query.galaxy, query.matches, selected if query.observed_only else ()
-    )
-    rows = PREDICTIONS_STORE.take(galaxies)
-    shown, positions = basket_maps(
-        query.galaxy, rows, positional, selected_peaks(peaks, positional)
-    )
-    return Results(
-        galaxies,
-        scored[galaxies],
-        similarity(shares)[galaxies],
-        {mode: values[galaxies] for mode, values in totals.items()},
-        predicted(selected, galaxies),
-        maps(forms, peaks, rows) | shown,
-        positions,
-    )
-
-
-def mode_search(query: ModeQuery) -> ModeResults:
-    totals = {
-        mode: rows[0]
-        for mode, rows in whole_mode_totals(
-            np.array([query.galaxy]), query.modes, query.anywhere
-        ).items()
-    }
-    contributed = contributions(totals)
-    scored = sum(contributed.values())
-    galaxies = ranked(
-        scored, query.galaxy, query.matches, totals if query.observed_only else ()
-    )
-    forms = galaxy_forms(query.galaxy)
-    return ModeResults(
-        galaxies,
-        scored[galaxies],
-        {mode: values[galaxies] for mode, values in contributed.items()},
-        predicted(totals, galaxies),
-        maps(forms, slot_peaks(forms), PREDICTIONS_STORE.take(galaxies)),
-    )

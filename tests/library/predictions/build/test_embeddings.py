@@ -3,7 +3,7 @@ import pytest
 
 from alphauniverse.config import GRAM_NAMES, SEARCH_RANK
 from alphauniverse.predictions.build import embeddings
-from tests.products import GALAXIES, Fakes, identifiers, write_tokens
+from tests.products import GALAXIES, Fakes, write_tokens
 
 RANK = 3
 
@@ -37,12 +37,6 @@ def test_each_stored_embedding_is_the_best_rank_approximation_of_its_centered_gr
             (residual**2).sum(), (expected[RANK:] ** 2).sum(), rtol=5e-7, err_msg=name
         )
         np.testing.assert_allclose(found["offsets"], gram.mean(axis=0), rtol=2e-7)
-        search = products.token_search.parts(name)
-        assert products.token_search.object_ids[name].to_pylist() == identifiers(
-            GALAXIES
-        )
-        for part in ("queries", "galleries", "offsets"):
-            np.testing.assert_array_equal(search[part], found[part])
 
 
 def test_each_joint_embedding_block_is_its_centered_search_galleries_at_unit_mean_square_norm(

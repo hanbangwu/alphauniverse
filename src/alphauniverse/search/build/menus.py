@@ -1,0 +1,75 @@
+import math
+from collections.abc import Callable
+
+import faiss
+import numpy as np
+import torch
+from tqdm import tqdm
+
+from alphauniverse.config import AION_EMBEDDING_DIM, SEED
+from alphauniverse.encoding.build import encode
+from alphauniverse.predictions.store import PREDICTIONS_STORE, PredictionRows
+from alphauniverse.search.store import VectorIndex
+
+CHUNK = 32
+ASSIGNED = 1 << 20
+
+
+def embedding_tables(modalities: tuple[str, ...]) -> torch.Tensor:
+    embeddings = encode.model().encoder_embeddings
+    return torch.stack(
+        [embeddings[modality].token_emb.weight for modality in modalities]
+    ).half()
+
+
+@torch.inference_mode()
+def every_galaxy(
+    vectors: Callable[[PredictionRows], torch.Tensor], shape: tuple[int, ...]
+) -> np.ndarray:
+    found = np.empty((PREDICTIONS_STORE.count(), *shape), np.float16)
+    start = 0
+    for batch in tqdm(PREDICTIONS_STORE.batches()):
+        for offset in range(0, batch.num_rows, CHUNK):
+            rows = batch.slice(offset, CHUNK)
+            found[start : start + rows.num_rows] = vectors(rows).numpy(force=True)
+            start += rows.num_rows
+    return found
+
+
+def clustered(vectors: np.ndarray) -> faiss.Kmeans:
+    clusters = min(len(vectors), int(4 * math.sqrt(len(vectors))))
+    kmeans = faiss.Kmeans(
+        AION_EMBEDDING_DIM, clusters, spherical=True, gpu=faiss.get_num_gpus()
+    )
+    sample = np.random.default_rng(SEED).choice(
+        len(vectors),
+        min(len(vectors), clusters * kmeans.cp.max_points_per_centroid),
+        replace=False,
+    )
+    kmeans.train(vectors[np.sort(sample)].astype(np.float32))
+    return kmeans
+
+
+def write_menus(
+    store: VectorIndex,
+    modality: str,
+    directions: np.ndarray,
+    columns: dict[str, np.ndarray],
+) -> np.ndarray:
+    """Cluster unit ``directions`` and write ``columns``' rows, one batch per cluster.
+
+    Returns the centroids, ``float16``.
+    """
+    kmeans = clustered(directions)
+    labels = np.concatenate(
+        [
+            kmeans.assign(directions[start : start + ASSIGNED].astype(np.float32))[1]
+            for start in range(0, len(directions), ASSIGNED)
+        ]
+    )
+    order = np.argsort(labels, kind="stable")
+    bounds = np.cumsum(np.bincount(labels, minlength=kmeans.k))
+    with store.menu_writer(modality) as writer:
+        for members in np.split(order, bounds[:-1]):
+            writer.write({name: values[members] for name, values in columns.items()})
+    return kmeans.centroids.astype(np.float16)

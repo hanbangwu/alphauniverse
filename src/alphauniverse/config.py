@@ -294,7 +294,7 @@ TOKEN_GRAMS = {
 GRAM_NAMES = tuple(name for names in TOKEN_GRAMS.values() for name in names)
 TOKEN_EMBEDDING_RANK = 1024
 SEARCH_RANK = 256
-SLOT_INDEXES: dict[str, tuple[str, ...]] = {
+AION_MODALITIES: dict[str, tuple[str, ...]] = {
     "ls_image": (LegacySurveyImage.token_key,),
     "hsc_image": (HSCImage.token_key,),
     "desi_spectrum": (DESISpectrum.token_key,),
@@ -303,8 +303,8 @@ SLOT_INDEXES: dict[str, tuple[str, ...]] = {
     "ls_table": tuple(modality.token_key for modality, _ in LS_TABLE_VALUES),
     "hsc_table": tuple(modality.token_key for modality, _ in HSC_TABLE_VALUES),
 }
-SLOT_INDEX_REPOSITORY = "hanbangwu/alphauniverse"
-SLOT_INDEX_REVISION = "main"
+INDEX_REPOSITORY = "hanbangwu/alphauniverse"
+INDEX_REVISION = "35f8e07ce3d4036bf81528974a0742c310fbf80f"
 PROBED_CLUSTERS = 16
 
 ARTIFACTS: dict[str, str] = {
@@ -320,11 +320,16 @@ ARTIFACTS: dict[str, str] = {
     "probability_basis": "safetensors",
     **{f"token_gram_{name}": "safetensors" for name in GRAM_NAMES},
     **{f"token_embedding_{name}": "safetensors" for name in GRAM_NAMES},
-    **{f"token_search_{name}": "arrow" for name in GRAM_NAMES},
     **{f"aion_prediction_{mode}": "arrow" for mode in MODES},
     "joint_embedding": "arrow",
     "slot_master_menu": "safetensors",
-    **{f"slot_menus_{key}": "arrow" for keys in SLOT_INDEXES.values() for key in keys},
+    **{
+        f"{index}_menus_{key}": "arrow"
+        for index in ("slot", "whole_mode")
+        for keys in AION_MODALITIES.values()
+        for key in keys
+    },
+    "whole_mode_master_menu": "safetensors",
 }
 
 PREDICTIONS = pa.schema(
