@@ -1,8 +1,14 @@
+"""Helpers shared by the benchmarks: timing, query sampling, dataset values and the
+run's environment and memory.
+"""
+
+import json
 import os
 import resource
 import subprocess
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +23,7 @@ from alphauniverse.config import (
     AION_SPECTRUM_ORIGIN,
     AION_SPECTRUM_PIXEL,
     DATASET_DESI_SUFFIX,
+    DATASET_REVISION,
     DATASET_SDSS_SUFFIX,
     SPECTRUM_MODES,
     TOKEN_GRAMS,
@@ -26,6 +33,7 @@ from alphauniverse.config import (
 )
 from alphauniverse.dataset.dataset import dataset, samples
 from alphauniverse.encoding import store as encoding
+from alphauniverse.predictions.store import AION_PREDICTIONS_STORE
 from alphauniverse.search import pql
 
 AION_SPECTRUM_TOKEN_WIDTH = 32 * AION_SPECTRUM_PIXEL
@@ -73,6 +81,10 @@ def standardized(scores: torch.Tensor) -> torch.Tensor:
     return (scores - scores.mean(dim=1, keepdim=True)) / scores.std(
         dim=1, correction=0, keepdim=True
     )
+
+
+def every_aion_prediction(mode: str) -> np.ndarray:
+    return AION_PREDICTIONS_STORE.prediction(mode, np.arange(galaxy_count()))
 
 
 def with_spectrum() -> np.ndarray:
@@ -165,3 +177,15 @@ def memory() -> dict[str, float]:
 
 def git(*arguments: str) -> str:
     return subprocess.check_output(["git", *arguments], text=True).strip()
+
+
+def write_report(path: Path, measured: dict[str, Any]) -> None:
+    report = {
+        "commit": git("describe", "--always", "--dirty"),
+        "revision": DATASET_REVISION,
+        "date": datetime.now(UTC).isoformat(timespec="seconds"),
+        **measured,
+    }
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(report, indent=2) + "\n")
+    print(f"wrote {path}")

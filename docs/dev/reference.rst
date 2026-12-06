@@ -30,22 +30,6 @@ generate_text_vectors               text_regression, text_bases,                
                                     joint_embedding
 =================================== =========================================== =========================================
 
-Benchmarks write the files only they read beside these, and each benchmark builds the ones it reads that the directory lacks (:ref:`benchmark-files`):
-
-=================================== =========================================== =========================================
-Job                                 Reads                                       Writes
-=================================== =========================================== =========================================
-generate_observed_grams             the dataset, tokens, aion_prediction_<mode> data_gram_<mode>,
-                                                                                data_gram_<mode>_anywhere,
-                                                                                aion_prediction_gram_<mode>,
-                                                                                aion_prediction_gram_<mode>_anywhere,
-                                                                                observed_reference
-generate_aion_prediction_embeddings probabilities, probability_basis,           aion_prediction_embedding_<mode>,
-                                    aion_prediction_gram_<mode>,                aion_prediction_embedding_<mode>_anywhere
-                                    aion_prediction_gram_<mode>_anywhere,
-                                    observed_reference
-=================================== =========================================== =========================================
-
 Every artifact with one row per galaxy holds them in dataset row order, and every reader relies on it without checking, so a build directory must come from one complete run. Each job commits the volume before it returns. The model and codecs load from the latest commit of ``polymathic-ai/aion-base``. Each spectrum reaches the codec followed by one masked sample at wavelength 99,999 with zero flux and inverse variance, which gives the tokens of the codec on AION's ``main`` branch: it pads every spectrum with such samples, to 7,808 for DESI and 4,800 for SDSS, and only the first affects the tokens. AION 0.0.2 does not pad.
 
 Features in code
@@ -102,28 +86,9 @@ Artifacts
 
 ``joint_embedding`` is a table whose ``embedding`` is every galaxy's :term:`joint embedding` from its token embeddings, galaxies × 2,816 ``float32``: the 11 blocks' 256 columns each, in ``GRAM_NAMES`` order, so any block can be taken alone.
 
-.. _benchmark-files:
-
-Benchmark files
-~~~~~~~~~~~~~~~
-
-``data_gram_<mode>`` and ``data_gram_<mode>_anywhere`` are ``np.save`` files of :term:`against-data scores <against-data score>`, ``float32``, one row per galaxy and one column per galaxy observed in the mode with data on the aion_prediction's pixels, in the order of ``observed_reference``'s ``<mode>_galleries``. With :math:`\mu_q` the query's :term:`AION prediction`, :math:`\mu_0` the median of all galaxies' AION predictions, and :math:`x_g` and :math:`w_g` the gallery galaxy's data and inverse variances on the AION prediction's pixels (the central 96 × 96 px of an image; for a spectrum, the codec's grid, through the transpose of the linear interpolation to each observed wavelength; for catalog values and the redshift, the errors of ``aion_prediction_quality``):
-
-.. math::
-
-   S(q, g) = \langle \mu_q - \mu_0,\; w_g x_g \rangle - \tfrac12 \langle \mu_q^2 - \mu_0^2,\; w_g \rangle = S_\text{sat}(g) - \tfrac12 \chi^2(x_g; \mu_q)
-
-with :math:`\chi^2(x_g; \mu) = \langle (x_g - \mu)^2,\; w_g \rangle` and :math:`S_\text{sat}(g) = \tfrac12 \chi^2(x_g; \mu_0)` the gallery galaxy's :term:`saturation`. A spectrum AION prediction takes its best amplitude, :math:`S(q, g) = \tfrac12 \left[ \langle \mu_q, w_g x_g \rangle^2 / \langle \mu_q^2, w_g \rangle - \langle \mu_0, w_g x_g \rangle^2 / \langle \mu_0^2, w_g \rangle \right]`. At any position, each of the query's :term:`slots <slot>` (a 4 × 4 px cell in every band, or one of the 32-pixel windows the survey covers) takes its best score over the gallery galaxy's slots with data, each against :math:`\mu_0` at that slot, and the slot scores add, so :math:`S` can exceed :math:`S_\text{sat}`; a spectrum's data are first divided by the best amplitude of the galaxy's own AION prediction. Same-place scores are computed in float64, any-position ones in IEEE float32.
-
-``aion_prediction_gram_<mode>`` and ``aion_prediction_gram_<mode>_anywhere`` are ``np.save`` files of galaxies × galaxies ``float32`` :term:`AION prediction Grams <AION prediction Gram>`. Each AION prediction is scaled to the mode's :term:`typical depth`, :math:`a_g = \mu_g \sqrt{\bar w}`, with :math:`\bar w` the median of :math:`w_g` over the gallery galaxies; for a spectrum, :math:`w_g` is in units of the galaxy's own AION prediction's amplitude and :math:`a_g` is scaled to unit length. Entry :math:`(q, g)` is :math:`-\tfrac12 \lVert a_q - a_g \rVert^2`, or at any position the sum over the query's slots of :math:`-\tfrac12 \lVert a_{q,s} - a_{g,s'} \rVert^2` at the gallery galaxy's nearest slot :math:`s'`. As for the scores, same-place entries are computed in float64 and any-position ones in IEEE float32.
-
-``observed_reference`` is an ``np.savez`` holding, for each mode, ``<mode>_reference`` (:math:`\mu_0`), ``<mode>_galleries`` (the galaxies observed in the mode with data on the aion_prediction's pixels), ``<mode>_saturation`` (each one's :term:`saturation`), ``<mode>_depth`` (:math:`\sqrt{\bar w}`) and, for spectra, ``<mode>_amplitudes`` (each galaxy's own AION prediction's best amplitude on its data).
-
-``aion_prediction_embedding_<mode>`` and ``aion_prediction_embedding_<mode>_anywhere`` are :term:`AION prediction embeddings <AION prediction embedding>`, ``np.savez`` files with the parts of a token embedding, decomposed from the aion_prediction Grams, and ``widths``, each galaxy's :term:`predictive width` in the mode: for an image or spectrum the root mean square over slots of the variance of AION's predicted codec latent, summed over its dimensions; for catalog values and the redshift the root mean square over values of half the width of the predicted central 68%, times :math:`\sqrt{\bar w}`.
-
 Tests and CI
 ------------
 
 ``tests/`` repeats the folders of the code each file tests, so ``tests/library/search/test_pql.py`` tests ``src/alphauniverse/search/pql.py``. Tests check behavior, not result quality, which benchmarks measure. Tests replace each artifact's file implementation with an in-memory fake from ``tests/products.py`` and give the code under test the inputs it reads; ``tests/library/test_config.py`` checks that each file implementation reads back what its fake holds for the same input. AION and its codecs run at random weights; no test downloads weights. WeMM-Embedding and the observed views of ``generate_text_views`` are untested, and ``generate_token_grams`` is tested on the CPU in float32 rather than TF32.
 
-Continuous integration lints and tests every pull request and builds these docs with warnings as errors.
+Continuous integration lints and tests every pull request and builds these docs with warnings as errors. The Benchmark workflow, started by hand, runs one benchmark on Modal, attaches its report to the run and, on ``main``, opens a draft pull request that commits it.

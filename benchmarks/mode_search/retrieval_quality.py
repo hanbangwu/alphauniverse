@@ -1,6 +1,8 @@
-import json
+"""Measure whether a galaxy encoded again from part of its data ranks itself first
+against every galaxy with all of its data.
+"""
+
 from collections.abc import Callable
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -10,10 +12,8 @@ import torch
 from aion.fourm.modality_info import MODALITY_INFO
 from tqdm import tqdm
 
-from alphauniverse import config
 from alphauniverse.config import (
     AION_EMBEDDING_DIM,
-    DATASET_REVISION,
     GRAM_NAMES,
     IMAGE_MODES,
     SEED,
@@ -29,15 +29,20 @@ from alphauniverse.encoding import store as encoding
 from alphauniverse.encoding.build import encode
 from alphauniverse.encoding.store import ENCODED_STORE, TOKENS_STORE
 from alphauniverse.predictions import store as predictions
-from alphauniverse.predictions.build import aion_predictions, grams
+from alphauniverse.predictions.build import grams
 from alphauniverse.predictions.build import predictions as predictions_module
-from benchmarks.artifacts import arrays, benchmark_artifact, gram_rows
-from benchmarks.common import COMBINED, environment, git, memory, standardized
-from benchmarks.predictions.build import observed_grams
+from alphauniverse.predictions.build.embeddings import TOKEN_EMBEDDINGS_STORE
+from alphauniverse.predictions.build.grams import GRAMS_STORE
+from benchmarks.common import (
+    COMBINED,
+    environment,
+    memory,
+    standardized,
+    write_report,
+)
 
 REPORT = Path("docs/benchmarks/retrieval_quality.json")
 SAMPLE = 512
-BATCH = 256
 CHUNK = 128
 RANKS = tuple(TOKEN_EMBEDDING_RANK // 4**quarterings for quarterings in (2, 1, 0))
 TESTS = {
@@ -106,12 +111,12 @@ def encoded(
 
 
 def reverse_rows(
-    role: str, pairs: dict[str, torch.Tensor], galaxies: np.ndarray
+    stored: dict[str, np.ndarray], pairs: dict[str, torch.Tensor], galaxies: np.ndarray
 ) -> dict[str, torch.Tensor]:
     sources = torch.from_numpy(galaxies).to(device())
     found = {}
     for name, matrix in pairs.items():
-        row = torch.from_numpy(gram_rows(f"{role}_gram_{name}", galaxies)).to(device())
+        row = torch.from_numpy(stored[name][galaxies]).to(device())
         row[torch.arange(len(galaxies), device=device()), sources] = matrix.diagonal()
         found[name] = row
     return found
@@ -210,71 +215,24 @@ def token_rows(
     stored = {
         test: predictions.PREDICTIONS_STORE.take(galaxies[test]) for test in tests
     }
-    for mode in TOKEN_GRAMS:
+    for mode, names in TOKEN_GRAMS.items():
         gallery = grams.forms(mode)
+        matrices = {name: GRAMS_STORE.gram(name) for name in names}
         for test, table in tests.items():
             queries = forms_of(mode, table)
             found[test]["exact"] |= one_way_gram(mode, queries, gallery)
             found[test]["reverse"] |= reverse_rows(
-                "token",
+                matrices,
                 one_way_gram(mode, forms_of(mode, stored[test]), queries),
                 galaxies[test],
             )
     return found
 
 
-def aion_prediction_rows(
-    tests: dict[str, predictions.PredictionRows], galaxies: dict[str, np.ndarray]
-) -> dict[str, dict[str, dict[str, torch.Tensor]]]:
-    torch.backends.cuda.matmul.fp32_precision = "ieee"
-    torch.backends.cudnn.conv.fp32_precision = "ieee"
-    with np.load(benchmark_artifact("observed_reference")) as references:
-        depths = {
-            mode: torch.from_numpy(references[f"{mode}_depth"]).to(device())
-            for mode in TOKEN_GRAMS
-        }
-    decoded = {}
-    for test, table in tests.items():
-        parts = [
-            aion_predictions.aion_predictions(rows) for rows in table.to_batches(BATCH)
-        ]
-        decoded[test] = {
-            mode: np.concatenate([part[mode] for part in parts]) for mode in parts[0]
-        }
-    found = {test: {"exact": {}, "reverse": {}} for test in tests}
-    for mode in TOKEN_GRAMS:
-        everyone = torch.tensor(
-            config.tensor(predictions.aion_predictions(mode)), device=device()
-        ).flatten(1)
-        for test in tests:
-            queries = torch.from_numpy(decoded[test][mode]).to(device()).flatten(1)
-            stored = everyone[torch.from_numpy(galaxies[test]).to(device())]
-            found[test]["exact"] |= aion_prediction_scores(
-                queries, depths[mode], mode, everyone
-            )
-            found[test]["reverse"] |= reverse_rows(
-                "aion_prediction",
-                aion_prediction_scores(stored, depths[mode], mode, queries),
-                galaxies[test],
-            )
-    return found
-
-
-def aion_prediction_scores(
-    left: torch.Tensor, depth: torch.Tensor, mode: str, right: torch.Tensor
-) -> dict[str, torch.Tensor]:
-    return {
-        name: matrix.float()
-        for name, matrix in observed_grams.aion_prediction_grams(
-            left, depth, mode, right
-        ).items()
-    }
-
-
-def embedded(role: str) -> dict[str, dict[str, torch.Tensor]]:
+def embedded() -> dict[str, dict[str, torch.Tensor]]:
     found = {}
     for name in GRAM_NAMES:
-        stored = arrays(f"{role}_{name}")
+        stored = TOKEN_EMBEDDINGS_STORE.parts(name)
         found[name] = {
             part: torch.from_numpy(stored[part]).to(device())
             for part in ("galleries", "offsets", "singular_values")
@@ -339,11 +297,8 @@ def measure() -> dict[str, Any]:
     tests, means = {}, {}
     for test, (_, kept) in TESTS.items():
         tests[test], means[test] = encoded(galaxies[test], kept)
-    rows = {
-        "token": token_rows(tests, galaxies),
-        "aion_prediction": aion_prediction_rows(tests, galaxies),
-    }
-    stored = {role: embedded(f"{role}_embedding") for role in rows}
+    rows = token_rows(tests, galaxies)
+    stored = embedded()
     gallery = mean_embeddings(galaxy_count())
     aion = torch.nn.functional.normalize(torch.from_numpy(gallery).to(device()), dim=1)
     report = {}
@@ -361,7 +316,8 @@ def measure() -> dict[str, Any]:
                 "exact": recall(ranks(twins @ aion.T, sources)),
                 "reverse": recall(ranks(reverse, sources)),
             },
-        } | {role: family(stored[role], rows[role][test], sources) for role in rows}
+            "token": family(stored, rows[test], sources),
+        }
     return {
         "environment": environment(),
         "device": torch.cuda.get_device_name(),
@@ -372,18 +328,5 @@ def measure() -> dict[str, Any]:
     }
 
 
-def main() -> None:
-    observed_grams.observed_grams()
-    report = {
-        "commit": git("describe", "--always", "--dirty"),
-        "revision": DATASET_REVISION,
-        "date": datetime.now(UTC).isoformat(timespec="seconds"),
-        **measure(),
-    }
-    REPORT.parent.mkdir(exist_ok=True)
-    REPORT.write_text(json.dumps(report, indent=2) + "\n")
-    print(f"wrote {REPORT}")
-
-
 if __name__ == "__main__":
-    main()
+    write_report(REPORT, measure())

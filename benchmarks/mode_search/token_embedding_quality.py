@@ -1,28 +1,28 @@
-import json
+"""Measure how much of each Gram matrix's ranking the stored token embeddings keep,
+cut to their first components, and the same for classical MDS.
+"""
+
 from collections.abc import Callable
-from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
 
 import torch
-from safetensors.numpy import load_file
 from tqdm import tqdm
 
 from alphauniverse.config import (
-    DATASET_REVISION,
     GRAM_NAMES,
     TOKEN_EMBEDDING_RANK,
     TOKEN_GRAMS,
-    artifact,
 )
 from alphauniverse.predictions.build import embeddings
+from alphauniverse.predictions.build.embeddings import TOKEN_EMBEDDINGS_STORE
 from benchmarks.common import (
     COMBINED,
     environment,
-    git,
     memory,
     standardized,
+    write_report,
 )
 
 REPORT = Path("docs/benchmarks/token_embedding_quality.json")
@@ -78,7 +78,7 @@ def combined_rows(rows: slice, parts: list[Callable]):
 def measure() -> dict[str, Any]:
     grams, vectors, matrices = {}, {}, {}
     for name in tqdm(GRAM_NAMES, desc="matrices"):
-        gram = embeddings.loaded(f"token_gram_{name}")
+        gram = embeddings.loaded(name)
         symmetric = (gram + gram.T) / 2
         asymmetry = (gram - symmetric).square().sum() / (
             gram - gram.mean()
@@ -91,7 +91,7 @@ def measure() -> dict[str, Any]:
             * eigenvalues[-TOKEN_EMBEDDING_RANK:].clamp_min(0).sqrt()
         )
         positions = positions.flip(1).float()
-        stored = load_file(artifact(f"token_embedding_{name}"))
+        stored = TOKEN_EMBEDDINGS_STORE.parts(name)
         vectors[name] = {
             part: torch.from_numpy(stored[part]).to(symmetric.device)
             for part in ("queries", "galleries", "offsets")
@@ -166,17 +166,5 @@ def measure() -> dict[str, Any]:
     }
 
 
-def main() -> None:
-    report = {
-        "commit": git("describe", "--always", "--dirty"),
-        "revision": DATASET_REVISION,
-        "date": datetime.now(UTC).isoformat(timespec="seconds"),
-        **measure(),
-    }
-    REPORT.parent.mkdir(exist_ok=True)
-    REPORT.write_text(json.dumps(report, indent=2) + "\n")
-    print(f"wrote {REPORT}")
-
-
 if __name__ == "__main__":
-    main()
+    write_report(REPORT, measure())

@@ -52,19 +52,28 @@ Tests need no Modal, GPU or network.
 Run a benchmark
 ---------------
 
-Benchmarks run on the machine they start on, against the artifacts in ``ALPHAUNIVERSE_DATA_DIR``:
+Each benchmark runs on the machine it starts on, against the artifacts in ``ALPHAUNIVERSE_DATA_DIR``:
 
 .. code-block:: sh
 
-   uv run --group build python -m benchmarks.search.search_performance                    # --runs, default 30
-   uv run --group build python -m benchmarks.search.search_quality                        # --sample, default 1000
-   uv run --group build python -m benchmarks.predictions.build.compression_quality        # --sample 1024, --queries 200, --modes every mode
-   uv run --group build python -m benchmarks.predictions.build.token_embedding_quality
-   uv run --group build python -m benchmarks.predictions.build.aion_prediction_quality
-   uv run --group build python -m benchmarks.predictions.build.aion_prediction_embedding_quality
-   uv run --group build python -m benchmarks.predictions.build.retrieval_quality
+   uv run --group build python -m benchmarks.search.search_performance                     # --runs, default 30
+   uv run --group build python -m benchmarks.search.search_quality                         # --sample, default 1000
+   uv run --group build python -m benchmarks.query_maps.query_map_performance              # --runs, default 30
+   uv run --group build python -m benchmarks.mode_search.mode_search_performance           # --runs, default 30
+   uv run --group build python -m benchmarks.mode_search.token_embedding_quality
+   uv run --group build python -m benchmarks.mode_search.retrieval_quality
+   uv run --group build python -m benchmarks.predictions.aion_prediction_quality
+   uv run --group build python -m benchmarks.predictions.compression_quality               # --sample 1024, --queries 200, --modes every mode
+   uv run --group build python -m benchmarks.text_search.text_search_quality
+   uv run --group build python -m benchmarks.text_search.text_search_performance           # --runs, default 30
 
-Each writes its report to ``docs/benchmarks/<script>.json``. Each first builds the files only benchmarks read that ``ALPHAUNIVERSE_DATA_DIR`` lacks; delete them to rebuild.
+or on Modal, against ``/cache/artifacts`` on the volume, with the same options:
+
+.. code-block:: sh
+
+   uv run --group build modal run -m benchmarks.modal_app::search_quality --sample 1000
+
+Each writes its report to ``docs/benchmarks/<script>.json``.
 
 Build this documentation
 ------------------------

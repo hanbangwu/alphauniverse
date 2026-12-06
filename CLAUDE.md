@@ -25,13 +25,17 @@ uv run ruff format src benchmarks scripts tests modal_app.py  # format
 ### Benchmarks
 
 ```sh
-uv run --group build python -m benchmarks.search.search_performance                    # time similarity search
-uv run --group build python -m benchmarks.search.search_quality                        # measure similarity search
-uv run --group build python -m benchmarks.predictions.build.compression_quality        # measure prediction storage
-uv run --group build python -m benchmarks.predictions.build.token_embedding_quality    # measure token embeddings
-uv run --group build python -m benchmarks.predictions.build.aion_prediction_quality    # measure AION predictions against data
-uv run --group build python -m benchmarks.predictions.build.aion_prediction_embedding_quality  # measure AION prediction embeddings against data
-uv run --group build python -m benchmarks.predictions.build.retrieval_quality          # measure retrieval from partial data
+uv run --group build python -m benchmarks.search.search_performance            # time similarity search
+uv run --group build python -m benchmarks.search.search_quality                # measure similarity search
+uv run --group build python -m benchmarks.query_maps.query_map_performance     # time query maps
+uv run --group build python -m benchmarks.mode_search.mode_search_performance  # time whole-mode search
+uv run --group build python -m benchmarks.mode_search.token_embedding_quality  # measure token embeddings
+uv run --group build python -m benchmarks.mode_search.retrieval_quality        # measure retrieval from partial data
+uv run --group build python -m benchmarks.predictions.aion_prediction_quality  # measure AION predictions against data
+uv run --group build python -m benchmarks.predictions.compression_quality      # measure prediction storage
+uv run --group build python -m benchmarks.text_search.text_search_quality      # measure text search
+uv run --group build python -m benchmarks.text_search.text_search_performance  # time text search
+uv run --group build modal run -m benchmarks.modal_app::<benchmark>            # run one on Modal
 ```
 
 ### Docs

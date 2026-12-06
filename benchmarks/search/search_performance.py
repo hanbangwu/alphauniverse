@@ -1,3 +1,8 @@
+"""Time similarity search from a selection: each stage of a search, whole searches
+and an any-position search, for the checked-out commit and the stored report's
+fastest version.
+"""
+
 import argparse
 import io
 import json
@@ -7,22 +12,15 @@ import sys
 import tarfile
 import tempfile
 import time
-from datetime import UTC, datetime
+from collections.abc import Callable
 from functools import partial
 from itertools import pairwise
 from pathlib import Path
-from typing import Any, get_args
+from typing import Any
 
 import numpy as np
 
 from alphauniverse import config
-from alphauniverse.config import (
-    DATASET_REVISION,
-    GRAM_NAMES,
-    MODES,
-    TokenMode,
-)
-from alphauniverse.predictions import whole_mode
 from alphauniverse.search import pql
 from benchmarks.common import (
     IMAGE_TOKENS,
@@ -32,6 +30,7 @@ from benchmarks.common import (
     memory,
     queries,
     summary,
+    write_report,
 )
 
 STAGES = [
@@ -44,27 +43,15 @@ STAGES = [
     "maps",
     "predicted",
 ]
-MODE_STAGES = ["ranking", "maps", "predicted"]
-LAYOUTS = {"same_place": frozenset(), "any_position": frozenset(get_args(TokenMode))}
 MATCHES = (32, 64, 128)
-SAMPLES = 4
-SOURCES = ["src", "benchmarks", "scripts", "modal_app.py"]
+RUNS = 30
+SOURCES = ["src", "benchmarks"]
 REPORT = Path("docs/benchmarks/search_performance.json")
-MODULES = (
-    "benchmarks.search.search_performance",
-    "benchmarks.library.search.search_performance",
-    "scripts.benchmarks.search_performance",
-    "scripts.benchmark",
-)
 ENTRY = (
-    "import importlib, json, sys\n"
-    "from pathlib import Path\n"
+    "import json, sys\n"
     "from alphauniverse.config import DATASET_REVISION\n"
-    f"module = next(name for name in {MODULES!r}"
-    " if Path(name.replace('.', '/') + '.py').exists())\n"
-    "stages = importlib.import_module(module).stages\n"
-    "print(json.dumps(getattr(stages, 'local', stages)(int(sys.argv[1]))"
-    " | {'revision': DATASET_REVISION}))"
+    "from benchmarks.search.search_performance import stages\n"
+    "print(json.dumps(stages(int(sys.argv[1])) | {'revision': DATASET_REVISION}))"
 )
 
 
@@ -93,13 +80,6 @@ def stage_times(query: pql.Query) -> dict[str, float]:
     }
 
 
-def matrix_times(batch: list[pql.Query]) -> dict[str, Any]:
-    pql.agreements.cache_clear()
-    builds = [elapsed(partial(pql.agreements, query.galaxy)) for query in batch]
-    clicks = [elapsed(partial(pql.saliency, query)) for query in batch]
-    return {"agreements": summary(builds), "saliency": summary(clicks)}
-
-
 def whole_searches(runs: int, matches: int) -> dict[str, Any]:
     batch = queries(runs + 1, IMAGE_TOKENS, matches)
     pql.search(batch[0])
@@ -107,64 +87,13 @@ def whole_searches(runs: int, matches: int) -> dict[str, Any]:
 
 
 def anywhere_times(runs: int) -> dict[str, Any]:
-    searches, clicks, repeats = [], [], []
-    for query in queries(runs + 1, IMAGE_TOKENS, MATCHES[0]):
-        anywhere = query.model_copy(update={"anywhere": ("ls_image",)})
-        searches.append(elapsed(partial(pql.search, anywhere)))
-        clicks.append(elapsed(partial(pql.saliency, anywhere)))
-        repeats.append(elapsed(partial(pql.saliency, anywhere)))
-    return {
-        "search": summary(searches[1:]),
-        "saliency": summary(clicks[1:]),
-        "repeat_saliency": summary(repeats[1:]),
-    }
-
-
-def mode_stage_times(query: pql.ModeQuery) -> dict[str, float]:
-    marks = [time.perf_counter()]
-    totals = {}
-    for mode in MODES:
-        found = whole_mode.stored(
-            f"{mode}_anywhere" if mode in query.anywhere else mode
+    searches = [
+        elapsed(
+            partial(pql.search, query.model_copy(update={"anywhere": ("ls_image",)}))
         )
-        matched = whole_mode.scores(found["queries"][[query.galaxy]], found)
-        totals[mode] = matched[0].double().numpy()
-    scored = sum(whole_mode.contributions(totals).values())
-    galaxies = pql.ranked(scored, query.galaxy, query.matches, ())
-    marks.append(time.perf_counter())
-    forms = pql.galaxy_forms(query.galaxy)
-    pql.maps(forms, pql.slot_peaks(forms), pql.PREDICTIONS_STORE.take(galaxies))
-    marks.append(time.perf_counter())
-    pql.predicted(totals, galaxies)
-    marks.append(time.perf_counter())
-    return {
-        name: (stop - start) * 1000
-        for name, (start, stop) in zip(MODE_STAGES, pairwise(marks), strict=True)
-    }
-
-
-def mode_times(runs: int) -> dict[str, Any]:
-    timed = {
-        "load": summary(
-            [elapsed(lambda: [whole_mode.stored(name) for name in GRAM_NAMES])]
-        )
-    }
-    galaxies = [query.galaxy for query in queries(runs + 1, IMAGE_TOKENS, MATCHES[0])]
-    for layout, anywhere in LAYOUTS.items():
-        batch = [
-            pql.ModeQuery(
-                galaxy=galaxy, modes=MODES, anywhere=anywhere, matches=MATCHES[0]
-            )
-            for galaxy in galaxies
-        ]
-        pql.mode_search(batch[0])
-        samples = [mode_stage_times(query) for query in batch[1:]]
-        for name in MODE_STAGES:
-            timed[f"{layout}_{name}"] = summary([sample[name] for sample in samples])
-        timed[f"{layout}_search"] = summary(
-            [elapsed(partial(pql.mode_search, query)) for query in batch[1:]]
-        )
-    return timed
+        for query in queries(runs + 1, IMAGE_TOKENS, MATCHES[0])
+    ]
+    return {"search": summary(searches[1:])}
 
 
 def stages(runs: int, matches: int = MATCHES[0]) -> dict[str, Any]:
@@ -175,7 +104,6 @@ def stages(runs: int, matches: int = MATCHES[0]) -> dict[str, Any]:
         name: float(np.median([sample[name] for sample in samples])) for name in STAGES
     }
     total = sum(medians.values())
-    clicked = batch[1 : SAMPLES + 1]
     return {
         "environment": environment(),
         "runs": runs,
@@ -188,12 +116,10 @@ def stages(runs: int, matches: int = MATCHES[0]) -> dict[str, Any]:
             }
             for name, median in medians.items()
         },
-        "matrices": matrix_times(clicked),
         "searches": {
             f"matches={asked}": whole_searches(runs, asked) for asked in MATCHES
         },
         "anywhere": anywhere_times(runs),
-        "modes": mode_times(runs),
         "memory": memory(),
     }
 
@@ -242,7 +168,12 @@ def code(commit: str) -> str:
     return git("rev-parse", *(f"{commit}:{source}" for source in present(commit)))
 
 
-def main(runs: int) -> None:
+def main(
+    runs: int,
+    measure: Callable[
+        [dict[str, bytes], list[str], int], dict[str, Any]
+    ] = benchmark_search_performance,
+) -> None:
     commits = {"current": git("rev-parse", "HEAD")}
     current_code = code("HEAD")
     notes = []
@@ -261,15 +192,10 @@ def main(runs: int) -> None:
         name: subprocess.check_output(["git", "archive", commit, *present(commit)])
         for name, commit in commits.items()
     }
-    timed = benchmark_search_performance(
-        sources, names + names[::-1] if len(names) > 1 else names, runs
-    )
+    timed = measure(sources, names + names[::-1] if len(names) > 1 else names, runs)
     report = {
-        "commit": git("describe", "--always"),
         "commits": commits,
         "notes": notes,
-        "revision": DATASET_REVISION,
-        "date": datetime.now(UTC).isoformat(timespec="seconds"),
         "stages": timed | {"locked_dependencies": "current"},
     }
     means = {
@@ -287,12 +213,10 @@ def main(runs: int) -> None:
     elif stored:
         report["best"] = {"commit": stored["commit"]}
         notes.append("no version timed fully, so best keeps the stored commit")
-    REPORT.parent.mkdir(exist_ok=True)
-    REPORT.write_text(json.dumps(report, indent=2) + "\n")
-    print(f"wrote {REPORT}")
+    write_report(REPORT, report)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--runs", type=int, default=30)
+    parser.add_argument("--runs", type=int, default=RUNS)
     main(parser.parse_args().runs)

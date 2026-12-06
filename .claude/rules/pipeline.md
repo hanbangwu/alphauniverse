@@ -9,8 +9,6 @@ paths:
   - "src/alphauniverse/predictions/build/observations.py"
   - "src/alphauniverse/predictions/build/grams.py"
   - "src/alphauniverse/predictions/build/embeddings.py"
-  - "benchmarks/predictions/build/observed_grams.py"
-  - "benchmarks/artifacts.py"
   - "src/alphauniverse/text_search/text_search.py"
   - "src/alphauniverse/text_search/build/text_views.py"
   - "src/alphauniverse/text_search/build/text_regression.py"

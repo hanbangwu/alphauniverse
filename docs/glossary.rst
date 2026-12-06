@@ -4,24 +4,6 @@ Glossary
 .. glossary::
    :sorted:
 
-   against-data score
-      The log-likelihood of one galaxy's data under another galaxy's :term:`AION prediction`, with the data's own errors, less its log-likelihood under the median AION prediction. See :doc:`dev/reference`.
-
-   predictive width
-      How uncertain AION's prediction of a galaxy is in one :term:`mode`: the spread of the predicted codec latent, or of a predicted catalog value. See :doc:`dev/reference`.
-
-   saturation
-      A galaxy's highest possible :term:`against-data score` in a :term:`mode`: the score of an AION prediction equal to its data.
-
-   AION prediction embedding
-      A galaxy's query and gallery vectors for one :term:`mode`, from the singular value decomposition of the mode's :term:`AION prediction Gram`, as for a :term:`token embedding`.
-
-   AION prediction Gram
-      A :term:`mode`'s :term:`AION predictions <AION prediction>` compared with each other at the :term:`typical depth`: minus half the squared distance between every pair. See :doc:`dev/reference`.
-
-   typical depth
-      The median inverse variance of each pixel or value over the galaxies with data in a :term:`mode`.
-
    classical MDS
       Classical multidimensional scaling: each galaxy's coordinates :math:`E_g` along the eigenvectors of a double-centered symmetric matrix, scaled by the square roots of their eigenvalues, so that :math:`E_q \cdot E_g` reproduces the matrix when none of its eigenvalues is negative.
 
@@ -53,7 +35,7 @@ Glossary
       How surely a :term:`held out` galaxy's :term:`view` picks out its galaxy: the fraction of the other held-out galaxies whose predictions for the view's type score below its own galaxy's, averaged over each view type's views and then over the types. Chance is 0.5. See :doc:`dev/reference`.
 
    joint embedding
-      One vector per galaxy from its :term:`token embeddings <token embedding>` or :term:`AION prediction embeddings <AION prediction embedding>`: each mode's first 256 gallery components, scaled to unit root-mean-square length about their mean, concatenated over the modes: 2,816 values for the 11 blocks.
+      One vector per galaxy from its :term:`token embeddings <token embedding>`: each mode's first 256 gallery components, scaled to unit root-mean-square length about their mean, concatenated over the modes: 2,816 values for the 11 blocks.
 
    mean embedding
       The average of a galaxy's encoded :term:`embeddings <embedding>`, one vector per galaxy.

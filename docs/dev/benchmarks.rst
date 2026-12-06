@@ -1,9 +1,13 @@
 Benchmarks
 ==========
 
-Each benchmark runs on the machine it starts on against the production artifacts and writes ``docs/benchmarks/<script>.json``. Each section below is drawn from one committed report when the docs build, and names its commit and date; figures compare only within one run. :doc:`how-to` runs them.
-Similarity search quality
--------------------------
+Each benchmark runs against the production artifacts, on the machine it starts on or on Modal, and writes ``docs/benchmarks/<script>.json``. Each section below is drawn from one committed report when the docs build, and names its commit and date; figures compare only within one run. :doc:`how-to` runs them.
+
+Similarity search
+-----------------
+
+Quality
+~~~~~~~
 
 Does similarity search find galaxies that are physically alike? ``search_quality`` samples galaxies with a spectrum and a redshift, searches from each with four kinds of selection (16 consecutive spectrum tokens, every observed spectrum token, four Legacy Survey catalog values, four HSC catalog values) and reports, as a mean over queries with a 95% bootstrap interval:
 
@@ -20,22 +24,42 @@ Does similarity search find galaxies that are physically alike? ``search_quality
 
    show(search_quality())
 
-Prediction storage
-------------------
+Speed
+~~~~~
 
-How much does compressing AION's predictions change search results? ``compression_quality`` predicts a sample of galaxies exactly, stores them as the site does (:doc:`reference` describes the current format), and scores the same queries of several sizes on both. For each mode and selection size it reports the stored bytes per galaxy and, over queries, the median and 5th-percentile Spearman correlation with the exact ranking, the median overlap of the top 10, and the identity and redshift checks of ``search_quality`` under both. The figures show the format stored at the report's commit.
+``search_performance`` times the checked-out commit and, when its code differs, the stored report's fastest version, alternating them so neither always runs first. Every figure is from one process: the median time of each stage of a search, whole searches with 4 image cells at 32, 64 and 128 matches, and an any-position search over 4 image cells.
 
 .. bokeh-plot::
    :source-position: none
 
    from bokeh.plotting import show
 
-   from benchmark_plots import compression_quality
+   from benchmark_plots import search_performance
 
-   show(compression_quality())
+   show(search_performance())
+
+Query maps
+----------
+
+Speed
+~~~~~
+
+``query_map_performance`` times, on 4 galaxies, building a galaxy's agreement matrix and the All query map from it, and, over sampled queries of 4 image cells, an any-position All query map, first and repeated.
+
+.. bokeh-plot::
+   :source-position: none
+
+   from bokeh.plotting import show
+
+   from benchmark_plots import query_map_performance
+
+   show(query_map_performance())
+
+Whole-mode search
+-----------------
 
 Token embeddings
-----------------
+~~~~~~~~~~~~~~~~
 
 How much of a full-object search do the :term:`token embeddings <token embedding>` keep? ``token_embedding_quality`` ranks every galaxy against every other galaxy as a query, once from each mode's :term:`Gram matrix` and once from its stored vectors cut to their first :math:`k` components, and reports the share of the exact top 10 and top 100 that the vectors find. It does this for each matrix and for two full-object scores, each mode standardized per query as search combines modes: the seven same-place matrices, and the four any-position matrices with the catalog values and redshift.
 
@@ -50,38 +74,10 @@ Beside it are the same shares for positive-only :term:`classical MDS` of each ma
 
    show(token_embedding_quality())
 
-AION predictions
-----------------
-
-How closely does AION's predicted observation match a galaxy's own data? ``aion_prediction_quality`` compares every galaxy's :term:`AION prediction` in each mode it was observed in with its data by the reduced :math:`\chi^2`: images over the central 96 × 96 px with each pixel's inverse variance; spectra on their own wavelength grid with a free amplitude; catalog values and redshift with the dataset's errors where it has them (HSC magnitudes, redshift) and otherwise the population's robust scatter, 1.4826 times the median absolute deviation. A galaxy with nothing to compare in a mode, no valid pixel in the crop, fewer than two in a spectrum or no catalog value with an error, is left out. Beside the AION prediction it scores two references: the floor, the codec's decoding of the galaxy's own tokens, and the null, the mean AION prediction over all galaxies. *Recovered* is :math:`(\chi^2_\text{null} - \chi^2_\text{AION prediction}) / (\chi^2_\text{null} - \chi^2_\text{floor})`: 1 when the AION prediction fits as well as the galaxy's own tokens, 0 when it fits no better than the mean AION prediction. The normalized residuals :math:`(x - \mu)\sqrt{w}` are averaged by radius for images and by rest wavelength for spectra with a usable redshift. Spectra are also split into quartiles of their median S/N per pixel, :math:`x\sqrt{w}` over the valid pixels: a faint spectrum leaves the null little room above the floor, so its recovered share is small whatever the AION prediction.
-
-.. bokeh-plot::
-   :source-position: none
-
-   from bokeh.plotting import show
-
-   from benchmark_plots import aion_prediction_quality
-
-   show(aion_prediction_quality())
-
-AION prediction embeddings
---------------------------
-
-How much of exact against-data search do the AION prediction embeddings keep? ``aion_prediction_embedding_quality`` takes every galaxy as a query and the galaxies observed in each mode with data as the gallery, leaving the query out, and compares the top 10 and top 100 with four rankings: the :term:`against-data score` :math:`S`; :math:`S / S_\text{sat}`, the share of each gallery galaxy's :term:`saturation` the query's AION prediction reaches; :math:`S - S_\text{sat} = -\tfrac12 \chi^2`, the fit of the query's AION prediction to each gallery galaxy's data; and the :term:`AION prediction Gram`, which stands in for :math:`S - S_\text{sat}`: it replaces each gallery galaxy's data by its own AION prediction and its errors by the :term:`typical depth`, and compares spectra by shape alone. The AION prediction Gram's agreement with :math:`S - S_\text{sat}` measures these replacements, and with :math:`S` and :math:`S / S_\text{sat}` also the change of ranking; the stored vectors' agreement with the AION prediction Gram measures the components left out. At any position only :math:`S` and the AION prediction Gram are compared, since :math:`S` there has no saturation to bound it. For each galaxy observed in the mode, it also reports the rank of the galaxy's own data in its own row under each exact ranking.
-
-.. bokeh-plot::
-   :source-position: none
-
-   from bokeh.plotting import show
-
-   from benchmark_plots import aion_prediction_embedding_quality
-
-   show(aion_prediction_embedding_quality())
-
 Retrieval from partial data
----------------------------
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Does a galaxy seen with less of its data still find itself? ``retrieval_quality`` encodes sampled galaxies again from part of their data, predicts every mode from that encoding, and ranks every galaxy, with all of its data, against it: by the encoding's row of each :term:`Gram matrix` and :term:`AION prediction Gram`, exactly and through the stored :term:`token embeddings <token embedding>` and :term:`AION prediction embeddings <AION prediction embedding>` cut to their first :math:`k` components, and by the :term:`cosine similarity` of :term:`mean embeddings <mean embedding>`. Each set holds up to 512 galaxies and keeps:
+Does a galaxy seen with less of its data still find itself? ``retrieval_quality`` encodes sampled galaxies again from part of their data, predicts every mode from that encoding, and ranks every galaxy, with all of its data, against it: by the encoding's row of each :term:`Gram matrix`, exactly and through the stored :term:`token embeddings <token embedding>` cut to their first :math:`k` components, and by the :term:`cosine similarity` of :term:`mean embeddings <mean embedding>`. Each set holds up to 512 galaxies and keeps:
 
 - all of a galaxy's data;
 - the Legacy Survey image and values alone, or HSC's alone, of a galaxy with both;
@@ -99,16 +95,78 @@ For each mode and for the two full-object scores of ``token_embedding_quality``,
 
    show(retrieval_quality())
 
-Search speed
-------------
+Speed
+~~~~~
 
-``search_performance`` times the checked-out commit and, when its code differs, the stored report's fastest version, alternating them so neither always runs first. Every figure is from one process: the median time of each stage of a search, building a galaxy's agreement matrix and the All query map from it on 4 galaxies, whole searches with 4 image cells at 32, 64 and 128 matches, and an any-position search over 4 image cells with its first and repeated All query map. For whole-mode search it times loading the 256-component copies of the token embeddings, then searches over all seven modes at 32 matches, at the same place and at any position: the ranking, the maps, the missing-data marks and the whole search.
+``mode_search_performance`` times loading the 256-component copies of the token embeddings, then searches over all seven modes at 32 matches, at the same place and at any position: the ranking, the maps, the missing-data marks and the whole search.
 
 .. bokeh-plot::
    :source-position: none
 
    from bokeh.plotting import show
 
-   from benchmark_plots import search_performance
+   from benchmark_plots import mode_search_performance
 
-   show(search_performance())
+   show(mode_search_performance())
+
+Predictions
+-----------
+
+AION predictions
+~~~~~~~~~~~~~~~~
+
+How closely does AION's predicted observation match a galaxy's own data? ``aion_prediction_quality`` compares every galaxy's :term:`AION prediction` in each mode it was observed in with its data by the reduced :math:`\chi^2`: images over the central 96 × 96 px with each pixel's inverse variance; spectra on their own wavelength grid with a free amplitude; catalog values and redshift with the dataset's errors where it has them (HSC magnitudes, redshift) and otherwise the population's robust scatter, 1.4826 times the median absolute deviation. A galaxy with nothing to compare in a mode, no valid pixel in the crop, fewer than two in a spectrum or no catalog value with an error, is left out. Beside the AION prediction it scores two references: the floor, the codec's decoding of the galaxy's own tokens, and the null, the mean AION prediction over all galaxies. *Recovered* is :math:`(\chi^2_\text{null} - \chi^2_\text{AION prediction}) / (\chi^2_\text{null} - \chi^2_\text{floor})`: 1 when the AION prediction fits as well as the galaxy's own tokens, 0 when it fits no better than the mean AION prediction. The normalized residuals :math:`(x - \mu)\sqrt{w}` are averaged by radius for images and by rest wavelength for spectra with a usable redshift. Spectra are also split into quartiles of their median S/N per pixel, :math:`x\sqrt{w}` over the valid pixels: a faint spectrum leaves the null little room above the floor, so its recovered share is small whatever the AION prediction.
+
+.. bokeh-plot::
+   :source-position: none
+
+   from bokeh.plotting import show
+
+   from benchmark_plots import aion_prediction_quality
+
+   show(aion_prediction_quality())
+
+Prediction storage
+~~~~~~~~~~~~~~~~~~
+
+How much does compressing AION's predictions change search results? ``compression_quality`` predicts a sample of galaxies exactly, stores them as the library does (:doc:`reference` describes the current format), and scores the same queries of several sizes on both. For each mode and selection size it reports the stored bytes per galaxy and, over queries, the median and 5th-percentile Spearman correlation with the exact ranking, the median overlap of the top 10, and the identity and redshift checks of ``search_quality`` under both. The figures show the format stored at the report's commit.
+
+.. bokeh-plot::
+   :source-position: none
+
+   from bokeh.plotting import show
+
+   from benchmark_plots import compression_quality
+
+   show(compression_quality())
+
+Text search
+-----------
+
+Quality
+~~~~~~~
+
+Does a description rank galaxies by the property it names? ``text_search_quality`` scores every galaxy against six phrasings of each side of five properties: color (:math:`g - r`), size (``SHAPE_R``), brightness (:math:`r` magnitude), shape (axis ratio :math:`(1 - e) / (1 + e)` from ``SHAPE_E1`` and ``SHAPE_E2``), all from the Legacy Survey catalog, and redshift (DESI's, else SDSS's). Over the galaxies with the property measured, each side's target is the third of galaxies at that end. For each phrasing it reports the average precision of its ranking for its target, the same for its opposite phrasing (higher means the ranking follows the phrasing, not galaxies in general), and the share of its top matches in the target. The base rate is the target's share; the random null is the 95th percentile of the average precision of 200 random unit directions.
+
+.. bokeh-plot::
+   :source-position: none
+
+   from bokeh.plotting import show
+
+   from benchmark_plots import text_search_quality
+
+   show(text_search_quality())
+
+Speed
+~~~~~
+
+``text_search_performance`` times loading WeMM-Embedding and the text vectors once, then, over sampled generic queries, embedding a query, ranking every galaxy by an embedded query, and a whole ``search_by_text`` call, leaving out each one's first call.
+
+.. bokeh-plot::
+   :source-position: none
+
+   from bokeh.plotting import show
+
+   from benchmark_plots import text_search_performance
+
+   show(text_search_performance())

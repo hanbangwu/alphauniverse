@@ -1,3 +1,7 @@
+"""The stored prediction format, encoded and decoded in tensors, for
+``compression_quality``.
+"""
+
 import numpy as np
 import torch
 from aion.fourm.modality_info import MODALITY_INFO

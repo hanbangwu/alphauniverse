@@ -1,7 +1,10 @@
+"""Measure whether similarity search finds physically alike galaxies: the redshift
+offset of the top matches, whether a galaxy with its spectrum hidden finds itself,
+and how much having a spectrum lifts a match.
+"""
+
 import argparse
-import json
 from collections import defaultdict
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +13,6 @@ import pyarrow as pa
 from scipy.stats import bootstrap
 
 from alphauniverse.config import (
-    DATASET_REVISION,
     HSC_TABLE_COLUMNS,
     LS_TABLE_COLUMNS,
     REDSHIFT,
@@ -24,16 +26,17 @@ from alphauniverse.search import pql
 from benchmarks.common import (
     TABLE_VALUES,
     environment,
-    git,
     memory,
     observed_spectrum_tokens,
     redshifts,
     spectrum_query,
     wavelength,
     with_spectrum,
+    write_report,
 )
 
 REPORT = Path("docs/benchmarks/search_quality.json")
+SAMPLE = 1000
 WINDOW = 16
 TOP = 10
 POOL = 32
@@ -200,19 +203,7 @@ def benchmark_search_quality(sample: int) -> dict[str, Any]:
     }
 
 
-def main(sample: int) -> None:
-    report = {
-        "commit": git("describe", "--always", "--dirty"),
-        "revision": DATASET_REVISION,
-        "date": datetime.now(UTC).isoformat(timespec="seconds"),
-        **benchmark_search_quality(sample),
-    }
-    REPORT.parent.mkdir(exist_ok=True)
-    REPORT.write_text(json.dumps(report, indent=2) + "\n")
-    print(f"wrote {REPORT}")
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--sample", type=int, default=1000)
-    main(parser.parse_args().sample)
+    parser.add_argument("--sample", type=int, default=SAMPLE)
+    write_report(REPORT, benchmark_search_quality(parser.parse_args().sample))

@@ -1,5 +1,7 @@
-import json
-from datetime import UTC, datetime
+"""Measure how closely each galaxy's AION prediction fits its own data by reduced
+chi-squared, between the codec's decoding of its tokens and the mean prediction.
+"""
+
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +13,6 @@ from aion.modalities import DESISpectrum, LegacySurveyImage
 from tqdm import tqdm
 
 from alphauniverse.config import (
-    DATASET_REVISION,
     HSC_TABLE_COLUMNS,
     IMAGE_MODES,
     LS_TABLE_COLUMNS,
@@ -20,14 +21,12 @@ from alphauniverse.config import (
     SPECTRUM_MODES,
     TABLE_MODES,
     device,
-    tensor,
 )
 from alphauniverse.dataset.dataset import usable
 from alphauniverse.encoding.store import TOKENS_STORE
-from alphauniverse.predictions import store as predictions
 from alphauniverse.predictions.build import aion_predictions, observations
-from benchmarks.common import environment, git, memory
-from benchmarks.predictions.build import observations as benchmark_observations
+from benchmarks.common import environment, every_aion_prediction, memory, write_report
+from benchmarks.predictions import observations as benchmark_observations
 
 REPORT = Path("docs/benchmarks/aion_prediction_quality.json")
 BATCH = 256
@@ -104,7 +103,7 @@ def by_snr(chi2: dict[str, np.ndarray], snr: np.ndarray) -> list[dict[str, Any]]
 
 def image_quality(mode: str, survey: str) -> dict[str, Any]:
     codec = aion_predictions.decoder(mode)
-    stored = tensor(predictions.aion_predictions(mode))
+    stored = every_aion_prediction(mode)
     null = stored.mean(axis=0, dtype=np.float64)
     center = (MODALITY_INFO["tok_image"]["input_size"] - 1) / 2
     rows, columns = np.indices(
@@ -153,7 +152,7 @@ def image_quality(mode: str, survey: str) -> dict[str, Any]:
 def spectrum_quality(mode: str, survey: str) -> dict[str, Any]:
     codec = aion_predictions.decoder(mode)
     grid = codec.latent_grid.wavelength.cpu().numpy()
-    stored = tensor(predictions.aion_predictions(mode))
+    stored = every_aion_prediction(mode)
     null = stored.mean(axis=0, dtype=np.float64)
     value, _, warning = REDSHIFT_COLUMNS[survey]
     galaxies = observations.observed(mode)
@@ -206,7 +205,7 @@ def table_quality(mode: str) -> dict[str, Any]:
     own = np.concatenate(
         [own_codes(mode, part, first, len(values)) for part in chunks(galaxies)]
     )
-    stored = tensor(predictions.aion_predictions(mode))
+    stored = every_aion_prediction(mode)
     models = {
         "aion_prediction": stored[galaxies],
         "floor": values[np.arange(len(values)), own],
@@ -253,17 +252,5 @@ def measure() -> dict[str, Any]:
     }
 
 
-def main() -> None:
-    report = {
-        "commit": git("describe", "--always", "--dirty"),
-        "revision": DATASET_REVISION,
-        "date": datetime.now(UTC).isoformat(timespec="seconds"),
-        **measure(),
-    }
-    REPORT.parent.mkdir(exist_ok=True)
-    REPORT.write_text(json.dumps(report, indent=2) + "\n")
-    print(f"wrote {REPORT}")
-
-
 if __name__ == "__main__":
-    main()
+    write_report(REPORT, measure())

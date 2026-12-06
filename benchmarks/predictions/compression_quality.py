@@ -1,7 +1,9 @@
+"""Measure how much storing AION's predictions in their compressed form changes
+search rankings, against exact predictions of a sample of galaxies.
+"""
+
 import argparse
-import json
 from collections.abc import Iterator
-from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -13,7 +15,6 @@ from scipy.stats import pearsonr, rankdata
 
 from alphauniverse import config
 from alphauniverse.config import (
-    DATASET_REVISION,
     PROBABILITY_FLOOR,
     SEED,
     STORE_COLUMNS,
@@ -25,15 +26,17 @@ from alphauniverse.predictions import store as predictions
 from alphauniverse.predictions.build import predictions as predictions_module
 from benchmarks.common import (
     environment,
-    git,
     memory,
     observed_spectrum_tokens,
     redshifts,
     spectrum,
+    write_report,
 )
-from benchmarks.predictions.build import compression
+from benchmarks.predictions import compression
 
 REPORT = Path("docs/benchmarks/compression_quality.json")
+SAMPLE = 1024
+QUERIES = 200
 TOP = 10
 WINDOW = 16
 SLOT_CHUNK = 32
@@ -384,27 +387,20 @@ def measure(name: str, sample: int, queries: int) -> dict[str, Any]:
     }
 
 
-def main(sample: int, queries: int, modes: str) -> None:
+def mode_names(modes: str) -> list[str]:
     every = [mode.name for mode in predictions_module.MODES]
     names = list(dict.fromkeys(modes.split(","))) if modes else every
     if unknown := sorted(set(names) - set(every)):
         raise SystemExit(f"Unknown modes {unknown}; choose from {every}.")
-    measured = [measure(name, sample, queries) for name in names]
-    written = {
-        "commit": git("describe", "--always", "--dirty"),
-        "revision": DATASET_REVISION,
-        "date": datetime.now(UTC).isoformat(timespec="seconds"),
-        "modes": dict(zip(names, measured, strict=True)),
-    }
-    REPORT.parent.mkdir(exist_ok=True)
-    REPORT.write_text(json.dumps(written, indent=2) + "\n")
-    print(f"wrote {REPORT}")
+    return names
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--sample", type=int, default=1024)
-    parser.add_argument("--queries", type=int, default=200)
+    parser.add_argument("--sample", type=int, default=SAMPLE)
+    parser.add_argument("--queries", type=int, default=QUERIES)
     parser.add_argument("--modes", default="")
     arguments = parser.parse_args()
-    main(arguments.sample, arguments.queries, arguments.modes)
+    names = mode_names(arguments.modes)
+    measured = [measure(name, arguments.sample, arguments.queries) for name in names]
+    write_report(REPORT, {"modes": dict(zip(names, measured, strict=True))})

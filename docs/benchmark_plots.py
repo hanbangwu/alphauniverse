@@ -177,74 +177,6 @@ def token_embedding_quality():
     )
 
 
-def aion_prediction_embedding_quality():
-    found = report("aion_prediction_embedding_quality")
-    ranks = found["ranks"]
-    exact = {"score": "S", "share": "S / S_sat", "fit": "S − S_sat"}
-    truths = exact | {"aion_prediction": "the AION prediction Gram"}
-    charts = []
-    for truth, label in truths.items():
-        chart = figure(
-            x_axis_type="log",
-            x_axis_label="k",
-            y_range=(0, 1.05),
-            height=360,
-            title=f"Share of the top 10 by {label} found with the stored vectors, by k",
-            **WIDTH,
-        )
-        for (name, block), color in zip(found["blocks"].items(), Category20_20):
-            if truth in block["stored"][str(ranks[0])]:
-                chart.line(
-                    ranks,
-                    [block["stored"][str(rank)][truth]["top10"] for rank in ranks],
-                    legend_label=name,
-                    color=color,
-                    line_width=2,
-                )
-        chart.legend.location = "bottom_right"
-        chart.legend.click_policy = "hide"
-        charts.append(chart)
-    last = str(ranks[-1])
-    rows = [
-        {
-            "block": name,
-            "galleries": block["galleries"],
-            **{
-                f"own rank by {label}, median": block["own_rank"]
-                .get(truth, {})
-                .get("p50")
-                for truth, label in exact.items()
-            },
-            **{
-                f"own data in top 10 by {label}": block["own_rank"]
-                .get(truth, {})
-                .get("top10")
-                for truth, label in exact.items()
-            },
-            **{
-                f"AION prediction Gram's top 10 by {label}": block[
-                    "aion_prediction_gram"
-                ]
-                .get(truth, {})
-                .get("top10")
-                for truth, label in exact.items()
-            },
-            f"energy at k = {last}": block["energy"][last],
-        }
-        for name, block in found["blocks"].items()
-    ]
-    return column(
-        heading(
-            found,
-            f"every one of {found['galaxies']:,} galaxies as a query",
-            found["device"],
-        ),
-        *charts,
-        table(rows, list(rows[0])),
-        **WIDTH,
-    )
-
-
 def recalled(exact, reverse):
     return {
         "R@1": exact["r1"],
@@ -268,25 +200,23 @@ def retrieval_quality():
         } | recalled(**measured["aion"])
         rows.append(row | {f"R@10 at k = {rank}": "" for rank in ranks})
         full.append(row)
-        for role in ("token", "aion_prediction"):
-            for group in ("combined", "blocks"):
-                for name, exact in measured[role]["exact"][group].items():
-                    row = {
-                        "set": test,
-                        "galaxies": measured["galaxies"],
-                        "score": f"{role} {name}",
-                    } | recalled(exact, measured[role]["reverse"][group][name])
-                    rows.append(
-                        row
-                        | {
-                            f"R@10 at k = {rank}": measured[role][rank][group][name][
-                                "r10"
-                            ]
-                            for rank in ranks
-                        }
-                    )
-                    if group == "combined":
-                        full.append(row)
+        token = measured["token"]
+        for group in ("combined", "blocks"):
+            for name, exact in token["exact"][group].items():
+                row = {
+                    "set": test,
+                    "galaxies": measured["galaxies"],
+                    "score": f"token {name}",
+                } | recalled(exact, token["reverse"][group][name])
+                rows.append(
+                    row
+                    | {
+                        f"R@10 at k = {rank}": token[rank][group][name]["r10"]
+                        for rank in ranks
+                    }
+                )
+                if group == "combined":
+                    full.append(row)
     source = ColumnDataSource(
         {
             "factor": [(row["set"], row["score"]) for row in full],
@@ -430,24 +360,13 @@ def search_performance():
         source=source,
     )
     current = found["stages"]["rounds"]["current"][0]
-    timings = (
-        {
-            "agreement matrix build": current["matrices"]["agreements"],
-            "All query map": current["matrices"]["saliency"],
-        }
-        | {
-            f"whole search, {matches.replace('=', ' ')}": figures
-            for matches, figures in current["searches"].items()
-        }
-        | {
-            f"any-position {name.replace('_', ' ')}": figures
-            for name, figures in current["anywhere"].items()
-        }
-        | {
-            f"whole modes, {name.replace('_', ' ')}": figures
-            for name, figures in current.get("modes", {}).items()
-        }
-    )
+    timings = {
+        f"whole search, {matches.replace('=', ' ')}": figures
+        for matches, figures in current["searches"].items()
+    } | {
+        f"any-position {name.replace('_', ' ')}": figures
+        for name, figures in current["anywhere"].items()
+    }
     versions = ", ".join(
         f"{name} <code>{commit[:7]}</code>" for name, commit in found["commits"].items()
     )
@@ -455,9 +374,85 @@ def search_performance():
         heading(found, f"versions: {versions}", cpus(found["stages"])),
         chart,
         Div(text="Current commit:", **WIDTH),
+        timing_table(timings),
+        **WIDTH,
+    )
+
+
+def timing_table(timings):
+    return table(
+        [{"timing": name} | figures for name, figures in timings.items()],
+        ("timing", "p50_ms", "p95_ms", "runs"),
+    )
+
+
+def query_map_performance():
+    found = report("query_map_performance")
+    timings = {
+        "agreement matrix build": found["matrices"]["agreements"],
+        "All query map": found["matrices"]["saliency"],
+    } | {
+        f"any-position {name.replace('_', ' ')}": figures
+        for name, figures in found["anywhere"].items()
+    }
+    return column(heading(found, cpus(found)), timing_table(timings), **WIDTH)
+
+
+def mode_search_performance():
+    found = report("mode_search_performance")
+    timings = {
+        name.replace("_", " "): figures for name, figures in found["timings"].items()
+    }
+    return column(heading(found, cpus(found)), timing_table(timings), **WIDTH)
+
+
+def text_search_quality():
+    found = report("text_search_quality")
+    top = found["top"]
+    rows = [
+        {
+            "property": name,
+            "side": side,
+            "galaxies": measured["galaxies"],
+            "description": text,
+            "base rate": figures["base_rate"],
+            "random null": figures["random_null"],
+        }
+        | scores
+        for name, measured in found["pairs"].items()
+        for side, figures in measured["sides"].items()
+        for text, scores in figures["phrasings"].items()
+    ]
+    return column(
+        heading(found, f"{found['galaxies']} galaxies", cpus(found)),
         table(
-            [{"timing": name} | figures for name, figures in timings.items()],
-            ("timing", "p50_ms", "p95_ms", "runs"),
+            rows,
+            (
+                "property",
+                "side",
+                "description",
+                "galaxies",
+                "base rate",
+                "random null",
+                "average_precision",
+                "opposite_average_precision",
+                f"precision@{top}",
+            ),
+            height=600,
         ),
+        **WIDTH,
+    )
+
+
+def text_search_performance():
+    found = report("text_search_performance")
+    timings = {name: found[name] for name in ("embed", "rank", "search_by_text")}
+    return column(
+        heading(found, f"device {found['device']}", cpus(found)),
+        table(
+            [{"load": name, "ms": value} for name, value in found["load"].items()],
+            ("load", "ms"),
+        ),
+        timing_table(timings),
         **WIDTH,
     )

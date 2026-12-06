@@ -1,3 +1,7 @@
+"""Each galaxy's observed images, spectra and catalog values on the grid of its AION
+prediction, with their inverse variances.
+"""
+
 import numpy as np
 import pyarrow as pa
 from aion.fourm.modality_info import MODALITY_INFO
