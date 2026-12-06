@@ -19,7 +19,6 @@ from alphauniverse.config import (
 from alphauniverse.dataset import dataset as dataset_module
 from alphauniverse.dataset.dataset import (
     color,
-    encode,
     image,
     predicted_image,
     redshift,
@@ -27,41 +26,8 @@ from alphauniverse.dataset.dataset import (
 )
 
 
-def test_a_rectangular_source_is_cropped_about_its_center() -> None:
-    width, height = (
-        MODALITY_INFO["tok_image"]["input_size"] + 104,
-        MODALITY_INFO["tok_image"]["input_size"] + 8,
-    )
-    pixels = np.zeros((height, width, 3), dtype=np.uint8)
-    left, top = (
-        (width - MODALITY_INFO["tok_image"]["input_size"]) // 2,
-        (height - MODALITY_INFO["tok_image"]["input_size"]) // 2,
-    )
-    pixels[top, left] = (255, 0, 0)
-    pixels[
-        top + MODALITY_INFO["tok_image"]["input_size"] - 1,
-        left + MODALITY_INFO["tok_image"]["input_size"] - 1,
-    ] = (0, 0, 255)
-
-    with Image.open(BytesIO(encode(Image.fromarray(pixels)))) as png:
-        assert png.size == (
-            MODALITY_INFO["tok_image"]["input_size"],
-            MODALITY_INFO["tok_image"]["input_size"],
-        )
-        assert png.convert("RGB").getpixel((0, 0)) == (255, 0, 0)
-        assert png.convert("RGB").getpixel(
-            (
-                MODALITY_INFO["tok_image"]["input_size"] - 1,
-                MODALITY_INFO["tok_image"]["input_size"] - 1,
-            )
-        ) == (
-            0,
-            0,
-            255,
-        )
-
-
 def test_color_maps_bands_by_letter_g_to_blue_and_z_to_red() -> None:
+    """Coloring finds each band by name, whatever order the bands come in."""
     half = MODALITY_INFO["tok_image"]["input_size"] // 2
     flux = np.zeros(
         (
@@ -86,6 +52,7 @@ def test_color_maps_bands_by_letter_g_to_blue_and_z_to_red() -> None:
 
 
 def test_samples_drop_padding_and_blank_masked_flux() -> None:
+    """Spectra drop padding wavelengths and blank masked flux."""
     cell = pa.scalar(
         {
             "lambda": [-1.0, 4000.0, 4001.0],
@@ -104,6 +71,7 @@ def test_samples_drop_padding_and_blank_masked_flux() -> None:
 def test_ls_images_color_their_flux_as_predicted_images_do(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Observed and predicted Legacy Survey images are colored the same way."""
     size = MODALITY_INFO["tok_image"]["input_size"]
     flux = np.random.default_rng(0).uniform(0, 0.5, (4, size, size))
     flux = flux.astype(np.float32)
@@ -120,6 +88,7 @@ def test_ls_images_color_their_flux_as_predicted_images_do(
 def test_hsc_images_color_each_filter_in_place_in_the_center_crop(
     monkeypatch: pytest.MonkeyPatch, band: str, channel: int
 ) -> None:
+    """HSC images keep each filter's color and pixel position through the center crop."""
     bands = [name.lower() for name in HSC_BANDS]
     flux = np.zeros(
         (
@@ -151,6 +120,7 @@ def test_hsc_images_color_each_filter_in_place_in_the_center_crop(
 def test_an_hsc_aion_prediction_is_colored_from_nanomaggies_as_a_legacy_survey_one() -> (
     None
 ):
+    """HSC predictions are converted to nanomaggies before coloring, as Legacy Survey ones are."""
     rng = np.random.default_rng(0)
     flux = rng.uniform(
         0,
@@ -196,6 +166,7 @@ def test_aion_gets_the_first_usable_redshift_desi_before_sdss(
     sdss: tuple[float | None, bool | None],
     expected: str | None,
 ) -> None:
+    """AION gets DESI's redshift when usable, else SDSS's, else none."""
     row = {
         column: value
         for (value_column, _, warning_column), (measured, flagged) in zip(

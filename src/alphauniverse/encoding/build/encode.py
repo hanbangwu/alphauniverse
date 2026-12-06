@@ -2,7 +2,6 @@ from contextlib import ExitStack
 from functools import cache
 
 import numpy as np
-import pyarrow as pa
 import torch
 import torchvision.transforms.functional as F
 from aion import AION
@@ -53,16 +52,11 @@ from alphauniverse.config import (
     OBJECT_ID,
     REDSHIFT,
     REDSHIFT_COLUMNS,
-    STORES,
     TOKEN_SURVEYS,
-    artifact,
     device,
-    replacing,
-    store_schema,
 )
 from alphauniverse.dataset.dataset import dataset, redshift
-
-BATCH = 128
+from alphauniverse.encoding.store import ENCODED_STORE, TOKENS_STORE
 
 LS_TABLE_VALUES = tuple(
     zip(
@@ -255,29 +249,23 @@ def by_survey(
 
 def generate_embeddings() -> None:
     data = dataset()
-    schemas = {role: store_schema(role) for role in STORES}
     with ExitStack() as stack:
         writers = {
-            role: stack.enter_context(
-                pa.ipc.new_file(
-                    stack.enter_context(replacing(artifact(role))), schemas[role]
-                )
-            )
-            for role in STORES
+            store: stack.enter_context(store.writer())
+            for store in (ENCODED_STORE, TOKENS_STORE)
         }
-        batches: dict[str, list[pa.RecordBatch]] = {role: [] for role in STORES}
         for galaxy in tqdm(range(len(data)), desc="encode"):
             row = data[galaxy]
             groups = tokenize(row)
             context, modality_mask = encode(groups)
             cells = {
-                "encoded": {
+                ENCODED_STORE: {
                     survey: list(vectors.astype(np.float16))
                     for survey, vectors in by_survey(
                         context, groups, modality_mask
                     ).items()
                 },
-                "tokens": {
+                TOKENS_STORE: {
                     survey: np.concatenate(
                         [
                             slot.reshape(-1).cpu().numpy().astype(dtype=np.uint32)
@@ -287,17 +275,5 @@ def generate_embeddings() -> None:
                     for survey, group in groups.items()
                 },
             }
-            for role in STORES:
-                batches[role].append(
-                    pa.RecordBatch.from_pylist(
-                        [{"object_id": row[OBJECT_ID], **cells[role]}],
-                        schema=schemas[role],
-                    )
-                )
-                if len(batches[role]) == BATCH:
-                    writers[role].write_batch(pa.concat_batches(batches[role]))
-                    batches[role].clear()
-
-        for role in STORES:
-            if batches[role]:
-                writers[role].write_batch(pa.concat_batches(batches[role]))
+            for store, writer in writers.items():
+                writer.write([{"object_id": row[OBJECT_ID], **cells[store]}])

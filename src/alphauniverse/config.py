@@ -13,7 +13,9 @@ import pyarrow.dataset as ds
 from aion.fourm.modality_info import MODALITY_INFO
 from aion.modalities import DESISpectrum, LegacySurveyImage
 from annotated_types import Predicate
+from pyarrow.fs import LocalFileSystem
 from pydantic import Field
+from safetensors.numpy import load_file, save_file
 
 if TYPE_CHECKING:
     import torch
@@ -308,8 +310,9 @@ PREDICTIONS = pa.schema(
 BUILD_DIR = Path(os.environ.get("ALPHAUNIVERSE_DATA_DIR", "artifacts"))
 
 
-def artifact(role: str) -> Path:
-    return BUILD_DIR / f"{role}.{ARTIFACTS[role]}"
+def artifact(role: str, part: int | None = None) -> Path:
+    path = BUILD_DIR / f"{role}.{ARTIFACTS[role]}"
+    return path if part is None else path / f"part-{part:05d}.arrow"
 
 
 def tensor_array(values: np.ndarray) -> pa.Array:
@@ -325,22 +328,53 @@ def tensor(column: pa.ChunkedArray) -> np.ndarray:
 
 @contextmanager
 def replacing(path: Path) -> Iterator[Path]:
+    path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}")
     yield temporary
     temporary.replace(path)
 
 
-def save_table(path: Path, table: pa.Table) -> None:
+def stored(role: str, part: int | None = None) -> bool:
+    return artifact(role, part).exists()
+
+
+def stored_table(role: str, part: int | None = None) -> ds.Dataset:
+    return ds.dataset(
+        artifact(role, part), format="arrow", filesystem=LocalFileSystem(use_mmap=True)
+    )
+
+
+@contextmanager
+def table_writer(
+    role: str, schema: pa.Schema, part: int | None = None
+) -> Iterator[pa.ipc.RecordBatchFileWriter]:
     with (
-        replacing(path) as temporary,
-        pa.ipc.new_file(temporary, table.schema) as writer,
+        replacing(artifact(role, part)) as temporary,
+        pa.ipc.new_file(temporary, schema) as writer,
     ):
+        yield writer
+
+
+def save_table(role: str, table: pa.Table, part: int | None = None) -> None:
+    with table_writer(role, table.schema, part) as writer:
         writer.write_table(table)
 
 
-@cache
+def load_arrays(role: str) -> dict[str, np.ndarray]:
+    return load_file(artifact(role))
+
+
+def save_arrays(role: str, arrays: dict[str, np.ndarray]) -> None:
+    with replacing(artifact(role)) as path:
+        save_file(
+            {name: np.ascontiguousarray(value) for name, value in arrays.items()}, path
+        )
+
+
 def galaxy_count() -> int:
-    return ds.dataset(artifact("tokens"), format=ARTIFACTS["tokens"]).count_rows()
+    from alphauniverse.encoding.store import TOKENS_STORE
+
+    return TOKENS_STORE.count()
 
 
 GalaxyIndex = Annotated[

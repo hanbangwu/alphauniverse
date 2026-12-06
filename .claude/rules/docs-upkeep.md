@@ -23,7 +23,7 @@ paths:
   | `src/alphauniverse/dataset/dataset.py`, `scripts/alphauniverse_cosmos.py`                                                         | `index.rst`                                                                    |
   | `modal_app.py`                                                                                                                    | `dev/reference.rst`, `dev/how-to.rst`                                          |
   | `benchmarks/**`                                                                                                                   | `dev/benchmarks.rst`, `benchmark_plots.py`, `dev/how-to.rst`                   |
-  | `tests/**`, `scripts/fixture.py`, `.github/workflows/**`                                                                          | `dev/reference.rst`, `dev/how-to.rst`                                          |
+  | `tests/**`, `.github/workflows/**`                                                                                                | `dev/reference.rst`, `dev/how-to.rst`                                          |
 
 - A term a page introduces gets a `glossary.rst` entry, and the page links it with `:term:`.
 - A schematic whose subject changes is redrawn in the same pull request.

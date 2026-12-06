@@ -27,7 +27,7 @@ from alphauniverse.config import (
 )
 from alphauniverse.encoding import store as encoding
 from alphauniverse.encoding.build import encode
-from alphauniverse.encoding.store import source, tokens
+from alphauniverse.encoding.store import ENCODED_STORE, TOKENS_STORE
 from alphauniverse.predictions import store as predictions
 from alphauniverse.predictions.build import aion_predictions, grams
 from alphauniverse.predictions.build import predictions as predictions_module
@@ -54,10 +54,11 @@ def mean_embeddings(count: int) -> np.ndarray:
     sums = np.zeros((count, AION_EMBEDDING_DIM), dtype=np.float64)
     held = np.zeros(count, dtype=np.int64)
     for survey in STORE_COLUMNS:
-        start = 0
-        for stored in source("encoded").to_batches(columns=[survey], batch_size=CHUNK):
-            valid = stored.column(survey).is_valid()
-            cells = stored.filter(valid).column(survey)
+        column = ENCODED_STORE.cells(survey)
+        for start in range(0, len(column), CHUNK):
+            stored = column.slice(start, CHUNK).combine_chunks()
+            valid = stored.is_valid()
+            cells = stored.filter(valid)
             offsets = np.asarray(cells.offsets, dtype=np.intp)
             values = np.asarray(cells.flatten().flatten(), dtype=np.float32).reshape(
                 -1, AION_EMBEDDING_DIM
@@ -65,7 +66,6 @@ def mean_embeddings(count: int) -> np.ndarray:
             galaxies = start + np.flatnonzero(valid.to_numpy(zero_copy_only=False))
             sums[galaxies] += np.add.reduceat(values, (offsets - offsets[0])[:-1])
             held[galaxies] += np.diff(offsets)
-            start += stored.num_rows
     return (sums / held[:, None]).astype(dtype=np.float32)
 
 
@@ -79,21 +79,30 @@ def chosen(required: tuple[str, ...]) -> np.ndarray:
 
 def encoded(
     galaxies: np.ndarray, kept: tuple[str, ...]
-) -> tuple[pa.Table, torch.Tensor]:
+) -> tuple[predictions.PredictionRows, torch.Tensor]:
     hidden = dict.fromkeys(column for column in STORE_COLUMNS if column not in kept)
     records, means = [], []
-    for row in tqdm(tokens().take(galaxies).to_pylist(), desc="encode"):
+    table = pa.table(
+        {"galaxy": TOKENS_STORE.object_ids()}
+        | {column: TOKENS_STORE.cells(column) for column in STORE_COLUMNS}
+    )
+    for row in tqdm(table.take(galaxies).to_pylist(), desc="encode"):
         context, mask, _ = encode.context(predictions_module.inputs(row | hidden))
         means.append(context[0].float().mean(dim=0))
         predicted = predictions_module.decode(context, mask, predictions_module.TARGETS)
         records.append(
             predictions_module.record(
-                row["galaxy"], predicted, predictions.prediction_basis()
+                row["galaxy"],
+                predicted,
+                {
+                    survey: predictions.PREDICTIONS_STORE.basis(survey)
+                    for survey in SPECTRUM_MODES.values()
+                },
             )
         )
-    return pa.Table.from_batches(
-        [predictions_module.prediction_batch(records)]
-    ), torch.stack(means)
+    return predictions.ArrowRows(predictions.prediction_batch(records)), torch.stack(
+        means
+    )
 
 
 def reverse_rows(
@@ -109,24 +118,14 @@ def reverse_rows(
 
 
 def stacked_of(
-    table: pa.Table, parts: Callable[[pa.RecordBatch], tuple[np.ndarray, ...]]
+    table: predictions.PredictionRows,
+    parts: Callable[[predictions.PredictionRows], tuple[np.ndarray, ...]],
 ) -> list[torch.Tensor]:
-    stored, start = [], 0
-    for rows in table.to_batches():
-        tensors = [torch.tensor(array) for array in parts(rows)]
-        if not stored:
-            stored = [
-                tensor.new_empty((table.num_rows, *tensor.shape[1:]), device=device())
-                for tensor in tensors
-            ]
-        for target, tensor in zip(stored, tensors, strict=True):
-            target[start : start + rows.num_rows] = tensor
-        start += rows.num_rows
-    return stored
+    return [torch.tensor(array, device=device()) for array in parts(table)]
 
 
-def image_forms_of(survey: str, table: pa.Table) -> grams.Forms:
-    def parts(rows: pa.RecordBatch) -> tuple[np.ndarray, ...]:
+def image_forms_of(survey: str, table: predictions.PredictionRows) -> grams.Forms:
+    def parts(rows: predictions.PredictionRows) -> tuple[np.ndarray, ...]:
         codes, probabilities, spread = predictions.query_image_tokens(
             rows, survey, slice(None)
         )
@@ -147,7 +146,7 @@ def image_forms_of(survey: str, table: pa.Table) -> grams.Forms:
     return grams.Forms(dense, 0.0, grams.PROBABILITY_FLOOR, table.num_rows)
 
 
-def spectrum_forms_of(survey: str, table: pa.Table) -> grams.Forms:
+def spectrum_forms_of(survey: str, table: predictions.PredictionRows) -> grams.Forms:
     _, _, mean_square, projected_mean = predictions.basis()[survey]
     (coefficients,) = stacked_of(
         table,
@@ -164,9 +163,9 @@ def spectrum_forms_of(survey: str, table: pa.Table) -> grams.Forms:
     )
 
 
-def table_forms_of(mode: str, table: pa.Table) -> grams.Forms:
-    def parts(rows: pa.RecordBatch) -> tuple[np.ndarray]:
-        values = predictions.table_value_probabilities(rows, mode)
+def table_forms_of(mode: str, table: predictions.PredictionRows) -> grams.Forms:
+    def parts(rows: predictions.PredictionRows) -> tuple[np.ndarray]:
+        values = rows.table_values(mode)
         padding = grams.padded(values.shape[-1]) - values.shape[-1]
         return (np.pad(values, ((0, 0), (0, 0), (0, padding))),)
 
@@ -176,7 +175,7 @@ def table_forms_of(mode: str, table: pa.Table) -> grams.Forms:
     )
 
 
-def forms_of(mode: str, table: pa.Table) -> grams.Forms:
+def forms_of(mode: str, table: predictions.PredictionRows) -> grams.Forms:
     if mode in IMAGE_MODES:
         return image_forms_of(IMAGE_MODES[mode], table)
     if mode in SPECTRUM_MODES:
@@ -204,11 +203,13 @@ def one_way_gram(
 
 
 def token_rows(
-    tests: dict[str, pa.Table], galaxies: dict[str, np.ndarray]
+    tests: dict[str, predictions.PredictionRows], galaxies: dict[str, np.ndarray]
 ) -> dict[str, dict[str, dict[str, torch.Tensor]]]:
     torch.backends.cuda.matmul.fp32_precision = "tf32"
     found = {test: {"exact": {}, "reverse": {}} for test in tests}
-    stored = {test: predictions.predictions().take(galaxies[test]) for test in tests}
+    stored = {
+        test: predictions.PREDICTIONS_STORE.take(galaxies[test]) for test in tests
+    }
     for mode in TOKEN_GRAMS:
         gallery = grams.forms(mode)
         for test, table in tests.items():
@@ -223,7 +224,7 @@ def token_rows(
 
 
 def aion_prediction_rows(
-    tests: dict[str, pa.Table], galaxies: dict[str, np.ndarray]
+    tests: dict[str, predictions.PredictionRows], galaxies: dict[str, np.ndarray]
 ) -> dict[str, dict[str, dict[str, torch.Tensor]]]:
     torch.backends.cuda.matmul.fp32_precision = "ieee"
     torch.backends.cudnn.conv.fp32_precision = "ieee"
@@ -364,7 +365,7 @@ def measure() -> dict[str, Any]:
     return {
         "environment": environment(),
         "device": torch.cuda.get_device_name(),
-        "galaxies": predictions.predictions().num_rows,
+        "galaxies": predictions.PREDICTIONS_STORE.count(),
         "ranks": RANKS,
         "tests": report,
         "memory": memory(),

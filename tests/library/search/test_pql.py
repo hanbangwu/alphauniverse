@@ -1,28 +1,39 @@
-from pathlib import Path
-from threading import Thread
+from collections.abc import Iterator
+from itertools import accumulate
 
 import numpy as np
-import pyarrow as pa
 import pytest
 from aion.fourm.modality_info import MODALITY_INFO
-from aion.modalities import DESISpectrum, LegacySurveyImage
-from pydantic import ValidationError
+from aion.modalities import LegacySurveyImage
 
 from alphauniverse.config import (
     IMAGE_MODES,
     KEPT,
+    MODES,
     OBSERVATIONS,
+    PROBABILITY_FLOOR,
     REDSHIFT,
     SPECTRUM_MODES,
     SPECTRUM_TOKEN_FLOOR,
-    SPECTRUM_TOKEN_RANK,
     TABLE_MODES,
     TOP_CODES,
+    WIDTHS,
 )
-from alphauniverse.encoding import store as encoding
-from alphauniverse.predictions import store as predictions
-from alphauniverse.predictions import whole_mode
+from alphauniverse.predictions import store as predictions_store
+from alphauniverse.predictions.build.embeddings import generate_token_embeddings
+from alphauniverse.predictions.build.grams import generate_token_grams
 from alphauniverse.search import pql
+from tests.products import (
+    COVERAGE,
+    GALAXIES,
+    ArrayRows,
+    Fakes,
+    fakes,
+    random_predicted,
+    using,
+    write_predictions,
+    write_tokens,
+)
 
 GALAXY = 0
 SELECTION = {
@@ -32,7 +43,7 @@ SELECTION = {
     "sdss_spectrum": (100,),
     "table_values": (0, 2, 6, 15),
 }
-SELECTED_SLOTS = {
+SELECTED = {
     "ls_image": [0, 17, 300, 575],
     "hsc_image": [5, 6, 7],
     "desi_spectrum": [40, 41, 42],
@@ -41,499 +52,341 @@ SELECTED_SLOTS = {
     "ls_table": [1, 5],
     "hsc_table": [2],
 }
+OFFSETS = dict(zip(MODES, accumulate((0, *WIDTHS.values()))))
 
 
-def column(rows: pa.Table, name: str, *shape: int) -> np.ndarray:
-    values = rows[name].combine_chunks().flatten().to_numpy()
-    return values.astype(np.float64).reshape(rows.num_rows, *shape)
+@pytest.fixture(scope="module")
+def store() -> Iterator[Fakes]:
+    with using(fakes()) as products:
+        write_tokens()
+        write_predictions(GALAXIES)
+        yield products
 
 
-def top_codes(rows: pa.Table, survey: str, name: str) -> np.ndarray:
-    return np.concatenate(
-        [
-            column(rows, f"{survey}_{name}", LegacySurveyImage.num_tokens, KEPT),
-            column(
-                rows,
-                f"{survey}_query_{name}",
-                LegacySurveyImage.num_tokens,
-                TOP_CODES - KEPT,
-            ),
-        ],
-        axis=-1,
-    )
+@pytest.fixture(scope="module")
+def stored(store: Fakes) -> ArrayRows:
+    return store.predictions.take(np.arange(GALAXIES))
 
 
-def dense_image_tokens(rows: pa.Table, survey: str, kept: int) -> np.ndarray:
-    codes = top_codes(rows, survey, "codes").astype(np.int64)
-    probabilities = top_codes(rows, survey, "probabilities")
-    rest = (
-        column(rows, f"{survey}_rest", LegacySurveyImage.num_tokens)
-        if kept == KEPT
-        else column(rows, f"{survey}_tails", LegacySurveyImage.num_tokens)
-    )
-    dense = np.repeat(
-        (rest / (MODALITY_INFO["tok_image"]["vocab_size"] - kept))[..., None],
-        MODALITY_INFO["tok_image"]["vocab_size"],
-        axis=-1,
-    )
-    np.put_along_axis(dense, codes[..., :kept], probabilities[..., :kept], axis=-1)
-    return dense
+@pytest.fixture(scope="module")
+def whole_modes(store: Fakes) -> None:
+    generate_token_grams()
+    generate_token_embeddings()
 
 
-def dense_spectrum_tokens(rows: pa.Table, survey: str) -> np.ndarray:
-    mean, directions, _, _ = predictions.basis()[survey]
-    coefficients = column(
-        rows, f"{survey}_offsets", DESISpectrum.num_tokens - 1, 1
-    ) + column(
-        rows, f"{survey}_coefficients", DESISpectrum.num_tokens - 1, SPECTRUM_TOKEN_RANK
-    ) * column(rows, f"{survey}_steps", DESISpectrum.num_tokens - 1, 1)
-    return mean + coefficients @ directions
-
-
-def dense(rows: pa.Table, mode: str, kept: int) -> np.ndarray:
-    survey, _, kind = mode.partition("_")
-    if kind == "image":
-        return dense_image_tokens(rows, survey, kept)
-    if kind == "spectrum":
-        return dense_spectrum_tokens(rows, survey)
-    name, count, vocabulary = TABLE_MODES[mode]
-    return column(rows, name, count, vocabulary)
-
-
-def log_overlaps(mode: str, gallery: np.ndarray, query: np.ndarray) -> np.ndarray:
-    overlaps = (gallery * query).sum(axis=-1)
-    if mode.endswith("spectrum"):
-        overlaps = np.maximum(overlaps, SPECTRUM_TOKEN_FLOOR)
-    return np.log(overlaps)
-
-
-def slot_similarities(mode: str, gallery: np.ndarray, query: np.ndarray) -> np.ndarray:
-    return np.exp(log_overlaps(mode, gallery, query) - np.log(query.max(axis=-1)))
-
-
-def mode_sums(query: pql.Query) -> dict[str, np.ndarray]:
-    return pql.column_sums(query.galaxy, pql.selection(query))
-
-
-def scores(query: pql.Query) -> np.ndarray:
-    selected = pql.selection(query)
-    return pql.combine(
-        pql.mode_totals(
-            query.galaxy, selected, pql.positional_slots(selected, query.anywhere)
+def dense(rows: ArrayRows, mode: str, kept: int) -> np.ndarray:
+    if mode in IMAGE_MODES:
+        survey = IMAGE_MODES[mode]
+        vocabulary = MODALITY_INFO["tok_image"]["vocab_size"]
+        codes = np.concatenate(
+            [rows.image_codes(survey), rows.image_query_codes(survey)], axis=-1
+        ).astype(np.int64)
+        probabilities = np.concatenate(
+            [rows.image_probabilities(survey), rows.image_query_probabilities(survey)],
+            axis=-1,
+        ).astype(np.float64)
+        rest = (rows.image_rest if kept == KEPT else rows.image_tails)(survey)
+        found = np.repeat(
+            (rest.astype(np.float64) / (vocabulary - kept))[..., None],
+            vocabulary,
+            axis=-1,
         )
+        np.put_along_axis(found, codes[..., :kept], probabilities[..., :kept], axis=-1)
+        return found
+    if mode in SPECTRUM_MODES:
+        survey = SPECTRUM_MODES[mode]
+        mean, directions = predictions_store.PREDICTIONS_STORE.basis(survey)
+        coefficients = (
+            rows.spectrum_offsets(survey).astype(np.float64)[..., None]
+            + rows.spectrum_coefficients(survey).astype(np.float64)
+            * rows.spectrum_steps(survey).astype(np.float64)[..., None]
+        )
+        return mean + coefficients @ directions
+    return rows.table_values(mode).astype(np.float64)
+
+
+def own(rows: ArrayRows, mode: str, galaxy: int) -> np.ndarray:
+    return dense(rows.slice(galaxy, 1), mode, TOP_CODES)[0]
+
+
+def floored(mode: str, overlaps: np.ndarray) -> np.ndarray:
+    if mode in SPECTRUM_MODES:
+        return np.maximum(overlaps, SPECTRUM_TOKEN_FLOOR)
+    return overlaps
+
+
+def slot_agreements(rows: ArrayRows, mode: str, galaxy: int) -> np.ndarray:
+    overlaps = (dense(rows, mode, KEPT) * own(rows, mode, galaxy)).sum(axis=-1)
+    return np.log(np.maximum(floored(mode, overlaps), PROBABILITY_FLOOR))
+
+
+def best_overlaps(rows: ArrayRows, mode: str, galaxy: int, slots: list) -> np.ndarray:
+    return floored(mode, dense(rows, mode, KEPT) @ own(rows, mode, galaxy)[slots].T)
+
+
+def best_agreements(rows: ArrayRows, mode: str, galaxy: int, slots: list) -> np.ndarray:
+    found = best_overlaps(rows, mode, galaxy, slots).max(axis=1)
+    return np.log(np.maximum(found, PROBABILITY_FLOOR))
+
+
+def peaks(rows: ArrayRows, mode: str, galaxy: int) -> np.ndarray:
+    return np.log(own(rows, mode, galaxy).max(axis=-1))
+
+
+def standardized(sums: dict[str, np.ndarray]) -> np.ndarray:
+    return np.mean(
+        [(values - values.mean()) / values.std() for values in sums.values()], axis=0
     )
 
 
-def similarity(query: pql.Query) -> np.ndarray:
-    peaks = pql.slot_peaks(pql.galaxy_forms(query.galaxy))
-    return pql.similarity(
-        pql.fractions(pql.selected_peaks(peaks, pql.selection(query)), mode_sums(query))
-    )
+def ranking(expected: np.ndarray, galaxy: int) -> list[int]:
+    others = np.delete(np.arange(len(expected)), galaxy)
+    return [galaxy, *others[np.argsort(-expected[others], kind="stable")].tolist()]
 
 
-@pytest.fixture(scope="module")
-def table(tree: Path) -> pa.Table:
-    return predictions.predictions()
-
-
-@pytest.fixture(scope="module")
-def query(tree: Path) -> pql.Query:
-    return pql.Query(galaxy=GALAXY, **SELECTION)
-
-
-def test_mode_sums_equal_a_brute_force_computation_on_dense_distributions(
-    table: pa.Table, query: pql.Query
+def test_matches_rank_by_the_mean_standardized_log_overlap_sum_of_each_selected_mode(
+    stored: ArrayRows,
 ) -> None:
-    own = table.slice(GALAXY, 1)
+    """Patch search scores and ranks by the mean standardized log-overlap sum over modes."""
+    found = pql.search(pql.Query(galaxy=GALAXY, **SELECTION, matches=GALAXIES - 1))
 
-    sums = mode_sums(query)
+    sums = {
+        mode: slot_agreements(stored, mode, GALAXY)[:, slots].sum(axis=1)
+        for mode, slots in SELECTED.items()
+    }
+    expected = standardized(sums)
+    assert found.galaxies.tolist() == ranking(expected, GALAXY)
+    np.testing.assert_allclose(found.scores, expected[found.galaxies], atol=4e-6)
+    for mode, values in sums.items():
+        np.testing.assert_allclose(
+            found.sums[mode], values[found.galaxies], rtol=2e-6, err_msg=mode
+        )
 
-    assert sums.keys() == SELECTED_SLOTS.keys()
-    for mode, slots in SELECTED_SLOTS.items():
-        expected = log_overlaps(
-            mode,
-            dense(table, mode, KEPT)[:, slots],
-            dense(own, mode, TOP_CODES)[0, slots],
-        ).sum(axis=1)
-        np.testing.assert_allclose(sums[mode], expected, rtol=1e-4, err_msg=mode)
 
-
-def test_aligned_maps_compare_each_slot_with_the_same_slot_of_the_query(
-    table: pa.Table, query: pql.Query, monkeypatch: pytest.MonkeyPatch
+def test_maps_compare_every_slot_with_the_same_slot_of_the_query_relative_to_its_peak(
+    stored: ArrayRows,
 ) -> None:
-    monkeypatch.setattr(pql, "BLOCK", 200)
-    galaxies = np.asarray([3, 0])
-    own = table.slice(GALAXY, 1)
-    shown = table.take(galaxies)
-
-    forms = pql.galaxy_forms(GALAXY)
-    aligned = pql.maps(forms, pql.slot_peaks(forms), pql.gathered(galaxies))
+    """Maps give every slot's overlap with the query's same slot, relative to the query's peak."""
+    found = pql.search(pql.Query(galaxy=GALAXY, **SELECTION, matches=3))
 
     expected = {
-        mode: slot_similarities(
-            mode, dense(shown, mode, KEPT), dense(own, mode, TOP_CODES)[0]
-        )
-        for mode in SELECTED_SLOTS
+        mode: np.exp(
+            slot_agreements(stored, mode, GALAXY) - peaks(stored, mode, GALAXY)
+        )[found.galaxies]
+        for mode in MODES
     }
-    assert aligned.keys() == {*IMAGE_MODES, *SPECTRUM_MODES, "table_values"}
+    assert found.maps.keys() == {*IMAGE_MODES, *SPECTRUM_MODES, "table_values"}
     for mode in (*IMAGE_MODES, *SPECTRUM_MODES):
-        np.testing.assert_allclose(aligned[mode], expected[mode], rtol=1e-4)
+        np.testing.assert_allclose(
+            found.maps[mode], expected[mode], rtol=2e-6, atol=1e-6
+        )
     np.testing.assert_allclose(
-        aligned["table_values"],
+        found.maps["table_values"],
         np.hstack([expected[mode] for mode in TABLE_MODES]),
-        rtol=1e-4,
+        rtol=2e-6,
+        atol=1e-6,
     )
 
 
-def test_a_search_reads_what_the_agreement_matrix_holds(query: pql.Query) -> None:
-    results = pql.search(query.model_copy(update={"matches": 11}))
-
-    found = pql.agreements(GALAXY).values[results.galaxies]
-    for mode, slots in pql.selection(query).items():
-        np.testing.assert_allclose(
-            results.sums[mode],
-            found[:, pql.OFFSETS[mode] + slots].sum(axis=1, dtype=np.float64),
-            rtol=1e-5 if mode in TABLE_MODES else 0,
-        )
-    peaks = pql.slot_peaks(pql.galaxy_forms(GALAXY))
-    for mode, values in pql.by_mode(np.exp(found - peaks)).items():
-        np.testing.assert_allclose(
-            results.maps[mode], values, rtol=1e-5 if mode == "table_values" else 0
-        )
-
-
-def best_overlap_sums(table: pa.Table, mode: str, slots: tuple[int, ...]) -> np.ndarray:
-    own = dense(table.slice(GALAXY, 1), mode, TOP_CODES)[0, list(slots)]
-    overlaps = dense(table, mode, KEPT) @ own.T
-    if mode in SPECTRUM_MODES:
-        overlaps = np.maximum(overlaps, SPECTRUM_TOKEN_FLOOR)
-    return np.log(overlaps).max(axis=1).sum(axis=1)
-
-
-def test_a_position_independent_mode_sums_each_selected_slot_s_best_overlap(
-    table: pa.Table, monkeypatch: pytest.MonkeyPatch
+def test_a_position_independent_mode_matches_each_selected_slot_at_its_best_slot(
+    stored: ArrayRows,
 ) -> None:
-    pql.basket_sum.cache_clear()
-    monkeypatch.setattr(pql, "CHUNK", 2)
-    selected = {"ls_image": (0, 17, 300), "desi_spectrum": (40, 41, 42)}
-    query = pql.Query(galaxy=GALAXY, **selected, anywhere=tuple(selected))
+    """Anywhere matching scores, maps and positions each selected slot at the other galaxy's best slot."""
+    selected = {"ls_image": [0, 17, 300], "desi_spectrum": [40, 41, 42]}
+    query = pql.Query(
+        galaxy=GALAXY,
+        **{mode: tuple(slots) for mode, slots in selected.items()},
+        anywhere=tuple(selected),
+        matches=GALAXIES - 1,
+    )
 
-    chosen = pql.selection(query)
-    sums = pql.mode_totals(GALAXY, chosen, pql.positional_slots(chosen, query.anywhere))
+    found = pql.search(query)
 
+    sums = {
+        mode: best_agreements(stored, mode, GALAXY, slots).sum(axis=1)
+        for mode, slots in selected.items()
+    }
+    assert found.galaxies.tolist() == ranking(standardized(sums), GALAXY)
     for mode, slots in selected.items():
         np.testing.assert_allclose(
-            sums[mode], best_overlap_sums(table, mode, slots), rtol=1e-4, err_msg=mode
+            found.sums[mode], sums[mode][found.galaxies], rtol=2e-6, err_msg=mode
         )
+        overlaps = best_overlaps(stored, mode, GALAXY, slots)[found.galaxies]
+        np.testing.assert_allclose(
+            found.maps[mode],
+            (overlaps / own(stored, mode, GALAXY)[slots].max(axis=-1)).max(axis=-1),
+            rtol=2e-6,
+            atol=1e-6,
+            err_msg=mode,
+        )
+        np.testing.assert_array_equal(found.positions[mode], overlaps.argmax(axis=1))
 
 
-def test_a_position_independent_search_ranks_by_the_best_overlap_sums(
-    table: pa.Table,
+def test_one_mode_similarity_is_the_mean_overlap_fraction_of_the_query_s_peak(
+    stored: ArrayRows,
 ) -> None:
-    slots = (0, 17, 300)
-    query = pql.Query(galaxy=GALAXY, ls_image=slots, anywhere=("ls_image",), matches=4)
+    """Similarity is the geometric mean, over selected slots, of overlap relative to the query's peak."""
+    found = pql.search(pql.Query(galaxy=GALAXY, table_values=(2, 6), matches=3))
 
-    results = pql.search(query)
-
-    expected = best_overlap_sums(table, "ls_image", slots)
-    others = np.delete(np.arange(len(expected)), GALAXY)
-    best = others[np.argsort(-expected[others], kind="stable")][: query.matches]
-    assert results.galaxies.tolist() == [GALAXY, *best.tolist()]
+    fractions = (
+        slot_agreements(stored, "ls_table", GALAXY) - peaks(stored, "ls_table", GALAXY)
+    )[:, [1, 5]]
     np.testing.assert_allclose(
-        results.sums["ls_image"], expected[results.galaxies], rtol=1e-4
+        found.similarity, np.exp(fractions.mean(axis=1))[found.galaxies], rtol=1e-6
     )
 
 
-def test_a_position_independent_mode_without_a_selection_is_rejected(
-    tree: Path,
+def test_with_certain_codes_matches_rank_by_how_many_selected_tokens_agree(
+    products: Fakes,
 ) -> None:
-    with pytest.raises(ValidationError):
-        pql.Query(galaxy=GALAXY, ls_image=(0,), anywhere=("desi_spectrum",))
+    """With certain codes, a match's score counts its disagreeing tokens at the float32 floor."""
+    agreeing = [4, 2, 0, 4, 1, 3]
+    slots = np.arange(LegacySurveyImage.num_tokens)
 
+    def certain(galaxy: int) -> dict[str, np.ndarray]:
+        found = random_predicted(galaxy)
+        codes = np.where(slots < agreeing[galaxy], slots, slots + 1)
+        logits = np.full_like(found["tok_image"], -1e4)
+        logits[slots, codes] = 0
+        return found | {"tok_image": logits}
 
-def test_a_position_independent_map_shows_the_best_selected_slot_at_each_slot(
-    table: pa.Table, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(pql, "CHUNK", 2)
-    own = table.slice(GALAXY, 1)
-    slots = [0, 17, 300]
-    query = pql.Query(galaxy=GALAXY, ls_image=tuple(slots), anywhere=("ls_image",))
+    write_tokens()
+    write_predictions(GALAXIES, certain)
 
-    results = pql.search(query)
+    found = pql.search(pql.Query(galaxy=0, ls_image=(0, 1, 2, 3), matches=5))
 
-    shown = dense(table.take(results.galaxies), "ls_image", KEPT)
-    selected = dense(own, "ls_image", TOP_CODES)[0, slots]
-    overlaps = np.log(shown @ selected.T)
-    peaks = np.log(selected.max(axis=-1))
+    assert found.galaxies.tolist() == [0, 3, 5, 1, 4, 2]
     np.testing.assert_allclose(
-        results.maps["ls_image"], np.exp((overlaps - peaks).max(axis=-1)), rtol=1e-4
+        found.scores,
+        (4 - np.array(agreeing)[found.galaxies]) * np.log(PROBABILITY_FLOOR),
+        rtol=1e-6,
     )
-    np.testing.assert_array_equal(
-        results.positions["ls_image"], overlaps.argmax(axis=1)
-    )
 
 
-def test_a_cached_matrix_is_served_while_another_galaxy_builds(tree: Path) -> None:
-    pql.agreements(GALAXY)
-    served = []
-
-    with pql.BUILDING:
-        worker = Thread(target=lambda: served.append(pql.agreements(GALAXY)))
-        worker.start()
-        worker.join(timeout=10)
-        assert served
-
-
-def test_the_saliency_sample_is_other_galaxies_fixed_by_the_galaxy(
-    tree: Path, monkeypatch: pytest.MonkeyPatch
+def test_predicted_lists_the_selected_observations_each_galaxy_lacks(
+    store: Fakes,
 ) -> None:
-    monkeypatch.setattr(pql, "SALIENCY_SAMPLE", 7)
+    """Results list, per galaxy, the selected observations it lacks, the query included."""
+    found = pql.search(
+        pql.Query(galaxy=1, hsc_image=(0,), table_values=(0,), matches=5)
+    )
 
-    sample = pql.saliency_sample(GALAXY)
+    assert found.galaxies[0] == 1
+    assert found.predicted == [
+        [
+            survey
+            for survey in OBSERVATIONS
+            if survey in {"hsc", REDSHIFT} and not COVERAGE[survey][galaxy]
+        ]
+        for galaxy in found.galaxies.tolist()
+    ]
 
-    assert len(set(sample.tolist())) == 7
-    assert GALAXY not in sample
-    np.testing.assert_array_equal(pql.saliency_sample(GALAXY), sample)
+
+def test_observed_only_drops_galaxies_lacking_a_selected_observation(
+    store: Fakes,
+) -> None:
+    """observed_only keeps only galaxies with every selected observation."""
+    found = pql.search(
+        pql.Query(galaxy=1, hsc_image=(0,), observed_only=True, matches=5)
+    )
+
+    assert found.galaxies[0] == 1
+    assert sorted(found.galaxies[1:].tolist()) == [
+        galaxy for galaxy, present in enumerate(COVERAGE["hsc"]) if present
+    ]
 
 
-def partial_correlations(values: np.ndarray, chosen: np.ndarray) -> list[float]:
+def agreement_values(rows: ArrayRows, galaxy: int) -> np.ndarray:
+    return np.concatenate(
+        [slot_agreements(rows, mode, galaxy) for mode in MODES], axis=1
+    )
+
+
+def selected_columns(selected: dict[str, list[int]]) -> np.ndarray:
+    return np.concatenate(
+        [OFFSETS[mode] + np.array(slots) for mode, slots in selected.items()]
+    )
+
+
+def partial_correlations(values: np.ndarray, chosen: np.ndarray) -> np.ndarray:
     score = values[:, chosen].sum(axis=1)
-    control = (values.sum(axis=1) - score) / (pql.WIDTH - len(chosen))
+    control = (values.sum(axis=1) - score) / (values.shape[1] - len(chosen))
     design = np.c_[np.ones(len(values)), control]
 
     def residual(target: np.ndarray) -> np.ndarray:
         return target - design @ np.linalg.lstsq(design, target)[0]
 
-    return [
-        np.corrcoef(residual(score), residual(values[:, column]))[0, 1]
-        for column in range(pql.WIDTH)
-    ]
+    return np.array(
+        [
+            np.corrcoef(residual(score), residual(values[:, index]))[0, 1]
+            if np.ptp(values[:, index])
+            else 0
+            for index in range(values.shape[1])
+        ]
+    )
 
 
-def test_saliency_is_the_partial_correlation_over_the_other_galaxies(
-    query: pql.Query,
+def test_saliency_is_each_slot_s_partial_correlation_with_the_score_over_other_galaxies(
+    stored: ArrayRows,
 ) -> None:
-    values = pql.agreements(GALAXY).values.astype(np.float64)
-    others = np.delete(values, GALAXY, axis=0)
+    """Saliency is each slot's partial correlation with the score over other galaxies, and 0 where a slot never varies."""
+    values = np.delete(agreement_values(stored, GALAXY), GALAXY, axis=0)
 
-    expected = partial_correlations(others, pql.columns(pql.selection(query)))
+    found = pql.saliency(pql.Selection(galaxy=GALAXY, **SELECTION))
 
-    np.testing.assert_allclose(pql.saliency(query), expected, atol=1e-4)
+    np.testing.assert_allclose(
+        found, partial_correlations(values, selected_columns(SELECTED)), atol=2e-4
+    )
 
 
 def test_position_independent_saliency_uses_each_slot_s_best_overlap(
-    table: pa.Table, query: pql.Query, monkeypatch: pytest.MonkeyPatch
+    stored: ArrayRows,
 ) -> None:
-    monkeypatch.setattr(pql, "SALIENCY_SAMPLE", 7)
-    pql.sampled.cache_clear()
-    anywhere = query.model_copy(update={"anywhere": ("ls_image",)})
-    sample = pql.saliency_sample(GALAXY)
-    values = pql.agreements(GALAXY).values[sample].astype(np.float64)
-    gallery = dense(table.take(sample), "ls_image", KEPT)
-    own = dense(table.slice(GALAXY, 1), "ls_image", TOP_CODES)[0]
-    start = pql.OFFSETS["ls_image"]
-    values[:, start : start + LegacySurveyImage.num_tokens] = np.log(
-        gallery @ own.T
-    ).max(axis=1)
-
-    expected = partial_correlations(values, pql.columns(pql.selection(anywhere)))
-
-    np.testing.assert_allclose(pql.saliency(anywhere), expected, atol=1e-4)
-
-
-def test_position_independent_saliency_builds_no_agreement_matrix(
-    query: pql.Query, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    pql.agreements.cache_clear()
-    pql.sampled.cache_clear()
-
-    pql.saliency(query.model_copy(update={"anywhere": ("ls_image",)}))
-
-    assert not pql.agreements.cache_info().currsize
-
-
-def test_a_later_position_independent_saliency_on_the_galaxy_reuses_its_sample(
-    query: pql.Query,
-) -> None:
-    pql.sampled.cache_clear()
-    anywhere = query.model_copy(update={"anywhere": ("ls_image",)})
-    first = pql.saliency(anywhere)
-
-    np.testing.assert_array_equal(pql.saliency(anywhere), first)
-    pql.saliency(anywhere.model_copy(update={"ls_image": anywhere.ls_image[:1]}))
-    assert pql.sampled.cache_info().misses == 1
-
-
-def test_saliency_is_finite_and_bounded_when_every_slot_is_selected(
-    tree: Path,
-) -> None:
-    galaxy = int(
-        np.flatnonzero(
-            np.logical_and.reduce(
-                [encoding.observed(column) for column in OBSERVATIONS]
-            )
-        )[0]
-    )
-    everything = pql.Selection(
-        galaxy=galaxy,
-        ls_image=tuple(range(LegacySurveyImage.num_tokens)),
-        hsc_image=tuple(range(LegacySurveyImage.num_tokens)),
-        desi_spectrum=tuple(range(DESISpectrum.num_tokens - 1)),
-        sdss_spectrum=tuple(range(DESISpectrum.num_tokens - 1)),
-        table_values=tuple(range(len(pql.TABLE_SLOTS))),
+    """Anywhere saliency correlates over each slot's best overlap on the other galaxies."""
+    values = agreement_values(stored, GALAXY)
+    start = OFFSETS["ls_image"]
+    values[:, start : start + LegacySurveyImage.num_tokens] = best_agreements(
+        stored, "ls_image", GALAXY, list(range(LegacySurveyImage.num_tokens))
     )
 
-    found = pql.saliency(everything)
-
-    assert np.isfinite(found).all()
-    assert (np.abs(found) <= 1).all()
-
-
-def test_results_open_with_the_query_galaxy_then_the_best_other_galaxies(
-    query: pql.Query,
-) -> None:
-    matches = 4
-    ranked = query.model_copy(update={"matches": matches})
-
-    results = pql.search(ranked)
-
-    expected = scores(ranked)
-    others = np.delete(np.arange(len(expected)), GALAXY)
-    best = others[np.argsort(-expected[others], kind="stable")][:matches]
-    assert results.galaxies.tolist() == [GALAXY, *best.tolist()]
-    np.testing.assert_array_equal(results.scores, expected[results.galaxies])
-    for mode, values in mode_sums(ranked).items():
-        np.testing.assert_array_equal(results.sums[mode], values[results.galaxies])
-    np.testing.assert_array_equal(
-        results.similarity, similarity(ranked)[results.galaxies]
+    found = pql.saliency(
+        pql.Selection(galaxy=GALAXY, **SELECTION, anywhere=("ls_image",))
     )
 
-
-@pytest.mark.parametrize(
-    "selected",
-    [{"hsc_image": (0,)}, {"sdss_spectrum": (0,)}, {"table_values": (0,)}],
-)
-def test_a_selection_on_a_mode_the_query_galaxy_lacks_is_searched_on_its_prediction(
-    tree: Path, selected: dict[str, tuple[int, ...]]
-) -> None:
-    found = pql.search(pql.Query(galaxy=1, matches=3, **selected))
-
-    assert found.galaxies[0] == 1
-
-
-def test_a_selection_across_modes_ranks_by_its_mean_standardised_mode_sum(
-    query: pql.Query,
-) -> None:
-    sums = mode_sums(query)
-
-    expected = np.mean(
-        [(values - values.mean()) / values.std() for values in sums.values()],
-        axis=0,
+    expected = partial_correlations(
+        np.delete(values, GALAXY, axis=0), selected_columns(SELECTED)
     )
-    np.testing.assert_allclose(scores(query), expected)
+    np.testing.assert_allclose(found, expected, atol=2e-4)
 
 
-@pytest.mark.parametrize(
-    ("mode", "vocabulary"),
-    [
-        ("ls_image", MODALITY_INFO["tok_image"]["vocab_size"]),
-        ("ls_table", MODALITY_INFO["tok_spectrum_desi"]["vocab_size"]),
-    ],
-)
-def test_aligned_overlaps_below_float32_range_are_floored(
-    table: pa.Table, mode: str, vocabulary: int
+def test_at_full_rank_a_whole_mode_search_scores_as_a_search_selecting_every_token(
+    stored: ArrayRows, whole_modes: None
 ) -> None:
-    form = np.zeros((1, vocabulary), dtype=np.float32)
-
-    found = pql.log_overlaps(table.to_batches()[0], mode, np.asarray([0]), form)
-
-    np.testing.assert_allclose(found, np.log(pql.PROBABILITY_FLOOR), rtol=1e-6)
-
-
-def test_position_independent_overlaps_below_float32_range_are_floored(
-    table: pa.Table,
-) -> None:
-    form = np.zeros((1, MODALITY_INFO["tok_image"]["vocab_size"]), dtype=np.float32)
-
-    found = pql.best_log_overlaps(table.to_batches()[0], "ls_image", form)
-
-    np.testing.assert_allclose(found, np.log(pql.PROBABILITY_FLOOR), rtol=1e-6)
-
-
-def test_a_repeated_slot_counts_once(tree: Path) -> None:
-    repeated = mode_sums(
-        pql.Query(galaxy=GALAXY, ls_image=(7, 7, 9), table_values=(2, 2))
-    )
-    once = mode_sums(pql.Query(galaxy=GALAXY, ls_image=(7, 9), table_values=(2,)))
-
-    for mode, values in once.items():
-        np.testing.assert_array_equal(repeated[mode], values)
-
-
-def test_similarity_ranks_galaxies_as_the_score_does(query: pql.Query) -> None:
-    similarities = similarity(query)
-
-    np.testing.assert_array_equal(
-        np.argsort(-similarities, kind="stable"),
-        np.argsort(-scores(query), kind="stable"),
-    )
-
-
-def test_one_mode_similarity_is_the_mean_fraction_of_the_best_overlap(
-    table: pa.Table,
-) -> None:
-    single = pql.Query(galaxy=GALAXY, table_values=(2, 6))
-    own = dense(table.slice(GALAXY, 1), "ls_table", TOP_CODES)[0, [1, 5]]
-
-    similarities = similarity(single)
-
-    overlaps = log_overlaps("ls_table", dense(table, "ls_table", KEPT)[:, [1, 5]], own)
-    expected = np.exp((overlaps - np.log(own.max(axis=-1))).mean(axis=1))
-    np.testing.assert_allclose(similarities, expected, rtol=1e-4)
-
-
-def test_predicted_lists_each_missing_observation_of_the_selection_once(
-    query: pql.Query,
-) -> None:
-    results = pql.search(query.model_copy(update={"matches": 11}))
-
-    for galaxy, missing in zip(
-        results.galaxies.tolist(), results.predicted, strict=True
-    ):
-        assert missing == [
-            column for column in OBSERVATIONS if not encoding.observed(column)[galaxy]
-        ]
-
-
-def test_a_whole_mode_search_ranks_by_the_mean_standardised_score_of_its_modes(
-    tree: Path,
-) -> None:
+    """At full rank, whole-mode search ranks and scores as patch search with every token selected."""
+    modes = {"desi_spectrum", "ls_table", REDSHIFT}
     query = pql.ModeQuery(
-        galaxy=1,
-        modes={"ls_image", "desi_spectrum", REDSHIFT},
-        anywhere={"desi_spectrum"},
-        matches=5,
+        galaxy=GALAXY, modes=modes, anywhere={"desi_spectrum"}, matches=GALAXIES - 1
     )
 
     found = pql.mode_search(query)
 
-    standardized = []
-    for name in ("ls_image", "desi_spectrum_anywhere", REDSHIFT):
-        stored = whole_mode.stored(name)
-        row = whole_mode.scores(stored["queries"][[1]], stored)[0]
-        row = row.double().numpy()
-        standardized.append((row - row.mean()) / row.std())
-    expected = np.mean(standardized, axis=0)
-    others = np.delete(np.arange(len(expected)), 1)
-    best = others[np.argsort(-expected[others], kind="stable")][:5]
-    assert found.galaxies.tolist() == [1, *best.tolist()]
-    np.testing.assert_allclose(found.scores, expected[found.galaxies], atol=1e-12)
+    expected = standardized(
+        {
+            "desi_spectrum": best_agreements(
+                stored, "desi_spectrum", GALAXY, list(range(WIDTHS["desi_spectrum"]))
+            ).sum(axis=1),
+            "ls_table": slot_agreements(stored, "ls_table", GALAXY).sum(axis=1),
+            REDSHIFT: slot_agreements(stored, REDSHIFT, GALAXY).sum(axis=1),
+        }
+    )
+    assert found.galaxies.tolist() == ranking(expected, GALAXY)
+    np.testing.assert_allclose(found.scores, expected[found.galaxies], atol=4e-6)
     np.testing.assert_allclose(sum(found.contributions.values()), found.scores)
     assert found.predicted == [
         [
-            column
-            for column in OBSERVATIONS
-            if column in {"desi", REDSHIFT} and not encoding.observed(column)[galaxy]
+            survey
+            for survey in OBSERVATIONS
+            if survey in {"ls", "desi", REDSHIFT} and not COVERAGE[survey][galaxy]
         ]
         for galaxy in found.galaxies.tolist()
     ]

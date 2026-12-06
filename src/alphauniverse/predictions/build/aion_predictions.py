@@ -1,8 +1,6 @@
-from contextlib import ExitStack
 from functools import cache
 
 import numpy as np
-import pyarrow as pa
 import torch
 from aion.codecs.base import Codec
 from aion.fourm.modality_info import MODALITY_INFO
@@ -26,10 +24,7 @@ from alphauniverse.config import (
     TABLE_MODES,
     TOP_CODES,
     ImageSurvey,
-    artifact,
     device,
-    replacing,
-    tensor_array,
 )
 from alphauniverse.encoding.build import encode
 from alphauniverse.predictions import store as predictions
@@ -62,7 +57,7 @@ def codebook(codec: Codec, vocabulary: int) -> torch.Tensor:
 
 
 def image_latents(
-    rows: pa.RecordBatch, survey: str, vectors: torch.Tensor
+    rows: predictions.PredictionRows, survey: str, vectors: torch.Tensor
 ) -> torch.Tensor:
     codes, probabilities, spread = predictions.query_image_tokens(
         rows, survey, slice(None)
@@ -75,7 +70,7 @@ def image_latents(
 
 
 def spectrum_latents(
-    rows: pa.RecordBatch, survey: str, vectors: torch.Tensor
+    rows: predictions.PredictionRows, survey: str, vectors: torch.Tensor
 ) -> torch.Tensor:
     mean, directions, coefficients = (
         torch.from_numpy(part).to(device())
@@ -107,7 +102,7 @@ def decoded_spectra(codec: Codec, latents: torch.Tensor) -> np.ndarray:
 
 
 def image_aion_predictions(
-    codec: Codec, rows: pa.RecordBatch, survey: ImageSurvey
+    codec: Codec, rows: predictions.PredictionRows, survey: ImageSurvey
 ) -> np.ndarray:
     latents = image_latents(
         rows, survey, codebook(codec, MODALITY_INFO["tok_image"]["vocab_size"])
@@ -116,7 +111,7 @@ def image_aion_predictions(
 
 
 def spectrum_aion_predictions(
-    codec: Codec, rows: pa.RecordBatch, survey: str
+    codec: Codec, rows: predictions.PredictionRows, survey: str
 ) -> np.ndarray:
     latents = spectrum_latents(
         rows, survey, codebook(codec, MODALITY_INFO["tok_spectrum_desi"]["vocab_size"])
@@ -153,7 +148,7 @@ def drawn(weights: torch.Tensor, rng: np.random.Generator) -> torch.Tensor:
 
 
 def sampled_image_codes(
-    rows: pa.RecordBatch, survey: str, rng: np.random.Generator
+    rows: predictions.PredictionRows, survey: str, rng: np.random.Generator
 ) -> torch.Tensor:
     codes, probabilities, spread = predictions.query_image_tokens(
         rows, survey, slice(None)
@@ -178,9 +173,11 @@ def sampled_image_codes(
 
 
 @torch.inference_mode()
-def sampled(rows: pa.RecordBatch, mode: str, rng: np.random.Generator) -> np.ndarray:
+def sampled(
+    rows: predictions.PredictionRows, mode: str, rng: np.random.Generator
+) -> np.ndarray:
     if mode in TABLE_MODES:
-        probabilities = predictions.table_value_probabilities(rows, mode)
+        probabilities = rows.table_values(mode)
         share = rng.random((*probabilities.shape[:-1], 1))
         return quantiles(probabilities, bin_values(mode), share)
     codec = decoder(mode)
@@ -197,7 +194,7 @@ def sampled(rows: pa.RecordBatch, mode: str, rng: np.random.Generator) -> np.nda
     )
 
 
-def aion_predictions(rows: pa.RecordBatch) -> dict[str, np.ndarray]:
+def aion_predictions(rows: predictions.PredictionRows) -> dict[str, np.ndarray]:
     return {
         **{
             mode: image_aion_predictions(decoder(mode), rows, survey)
@@ -208,9 +205,7 @@ def aion_predictions(rows: pa.RecordBatch) -> dict[str, np.ndarray]:
             for mode, survey in SPECTRUM_MODES.items()
         },
         **{
-            mode: quantiles(
-                predictions.table_value_probabilities(rows, mode), bin_values(mode), 0.5
-            )
+            mode: quantiles(rows.table_values(mode), bin_values(mode), 0.5)
             for mode in TABLE_MODES
         },
     }
@@ -218,23 +213,8 @@ def aion_predictions(rows: pa.RecordBatch) -> dict[str, np.ndarray]:
 
 def generate_aion_predictions() -> None:
     torch.backends.cudnn.conv.fp32_precision = "ieee"
-    with ExitStack() as stack:
-        writers = {}
+    with predictions.AION_PREDICTIONS_STORE.writer() as writer:
         for rows in tqdm(
-            predictions.predictions().to_batches(), desc="aion_predictions"
+            predictions.PREDICTIONS_STORE.batches(), desc="aion_predictions"
         ):
-            for mode, found in aion_predictions(rows).items():
-                batch = pa.record_batch(
-                    {
-                        "object_id": rows.column("object_id"),
-                        "prediction": tensor_array(found.astype(np.float32)),
-                    }
-                )
-                if mode not in writers:
-                    path = stack.enter_context(
-                        replacing(artifact(f"aion_prediction_{mode}"))
-                    )
-                    writers[mode] = stack.enter_context(
-                        pa.ipc.new_file(path, batch.schema)
-                    )
-                writers[mode].write_batch(batch)
+            writer.write(rows.object_ids(), aion_predictions(rows))

@@ -1,44 +1,18 @@
-import shutil
-from pathlib import Path
-
 import numpy as np
-import pyarrow as pa
 import pytest
 import torch
 from aion.fourm.modality_info import MODALITY_INFO
-from aion.modalities import DESISpectrum, LegacySurveyImage
-from safetensors.numpy import load_file
+from aion.modalities import LegacySurveyImage
 
-from alphauniverse import config
 from alphauniverse.config import (
     KEPT,
     REDSHIFT,
     STORE_COLUMNS,
     TOP_CODES,
-    artifact,
 )
 from alphauniverse.encoding.build import encode as encode_module
 from alphauniverse.predictions.build import predictions as predictions_module
-from scripts.fixture import identifiers
-
-
-def column(table: pa.Table, name: str) -> np.ndarray:
-    return np.asarray(table[name].combine_chunks().flatten())
-
-
-@pytest.fixture(scope="module")
-def store(
-    tree: Path, random_weights: None, tmp_path_factory: pytest.TempPathFactory
-) -> tuple[pa.Table, dict[str, np.ndarray]]:
-    tokens = artifact("tokens")
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(config, "BUILD_DIR", tmp_path_factory.mktemp("store"))
-        shutil.copy(tokens, artifact("tokens"))
-        predictions_module.generate_predictions()
-        table = pa.ipc.open_file(
-            pa.memory_map(str(artifact("probabilities")))
-        ).read_all()
-        return table, load_file(artifact("probability_basis"))
+from tests.products import TOKEN_COUNTS
 
 
 @pytest.fixture(scope="module")
@@ -48,70 +22,10 @@ def distributions() -> np.ndarray:
     )
 
 
-def test_every_galaxy_has_normalised_predictions_at_every_slot_in_galaxy_order(
-    store: tuple[pa.Table, dict[str, np.ndarray]], galaxies: int
-) -> None:
-    table, basis = store
-
-    assert table["object_id"].to_pylist() == identifiers(galaxies)
-    redshift = column(table, REDSHIFT)
-    np.testing.assert_allclose(redshift.reshape(galaxies, -1).sum(-1), 1, atol=0.02)
-    for survey, keys in predictions_module.TABLE_VALUES.items():
-        kept = column(table, f"{survey}_probabilities").reshape(
-            galaxies, LegacySurveyImage.num_tokens, -1
-        )
-        query = column(table, f"{survey}_query_probabilities").reshape(
-            galaxies, LegacySurveyImage.num_tokens, -1
-        )
-        rest = column(table, f"{survey}_rest").reshape(
-            galaxies, LegacySurveyImage.num_tokens
-        )
-        tails = column(table, f"{survey}_tails")
-        table_values = column(table, f"{survey}_table_values")
-        np.testing.assert_allclose(
-            kept.sum(-1)
-            + query.sum(-1)
-            + tails.reshape(galaxies, LegacySurveyImage.num_tokens),
-            1,
-            atol=1e-3,
-        )
-        np.testing.assert_allclose(kept.sum(-1) + rest, 1, atol=1e-5)
-        np.testing.assert_allclose(
-            table_values.reshape(galaxies, len(keys), -1).sum(-1), 1, atol=0.02
-        )
-    for survey in predictions_module.SPECTRA:
-        quantized = column(table, f"{survey}_coefficients").reshape(
-            galaxies, DESISpectrum.num_tokens - 1, -1
-        )
-        offsets = column(table, f"{survey}_offsets").reshape(
-            galaxies, DESISpectrum.num_tokens - 1, 1
-        )
-        steps = column(table, f"{survey}_steps").reshape(
-            galaxies, DESISpectrum.num_tokens - 1, 1
-        )
-        spectrum_tokens = (
-            basis[f"{survey}_mean"]
-            + (offsets + quantized * steps) @ basis[f"{survey}_directions"]
-        )
-        np.testing.assert_allclose(spectrum_tokens.sum(-1), 1, atol=0.02)
-
-
-def test_kept_image_token_codes_are_the_most_probable_in_descending_order() -> None:
-    log_probabilities = np.log(
-        np.random.default_rng(1).dirichlet(
-            np.full(MODALITY_INFO["tok_image"]["vocab_size"], 0.5), size=3
-        )
-    )
-
-    stored = predictions_module.image_token_codes(log_probabilities)
-
-    codes = np.concatenate([stored["codes"], stored["query_codes"]], axis=1)
-    assert np.array_equal(codes, np.argsort(-log_probabilities, axis=1)[:, :TOP_CODES])
-
-
 def test_spectrum_token_basis_from_moments_matches_a_direct_principal_component_analysis(
     distributions: np.ndarray,
 ) -> None:
+    """The streamed moments give the same basis as a PCA on all distributions at once."""
     moments = predictions_module.Moments()
     moments.add(distributions[:250])
     moments.add(distributions[250:])
@@ -123,13 +37,14 @@ def test_spectrum_token_basis_from_moments_matches_a_direct_principal_component_
     )
     np.testing.assert_allclose(mean, distributions.mean(axis=0))
     np.testing.assert_allclose(
-        np.abs(np.sum(directions[:10] * reference[:10], axis=1)), 1, atol=1e-6
+        np.abs(np.sum(directions[:10] * reference[:10], axis=1)), 1, atol=1e-9
     )
 
 
 def test_spectrum_token_coefficients_round_to_within_half_a_step_of_the_projection(
     distributions: np.ndarray,
 ) -> None:
+    """Quantized spectrum coefficients are within half a step of the exact projection."""
     moments = predictions_module.Moments()
     moments.add(distributions)
     mean, directions = moments.basis()
@@ -147,6 +62,7 @@ def test_spectrum_token_coefficients_round_to_within_half_a_step_of_the_projecti
 def test_a_redshift_token_joins_the_context_only_where_the_galaxy_has_one(
     redshift: list[int] | None,
 ) -> None:
+    """The redshift token enters AION's input only for galaxies with a usable redshift."""
     row = {survey: None for survey in STORE_COLUMNS} | {
         "ls": list(range(LegacySurveyImage.num_tokens + 12)),
         REDSHIFT: redshift,
@@ -161,10 +77,11 @@ def test_a_redshift_token_joins_the_context_only_where_the_galaxy_has_one(
 
 
 def test_one_batched_decode_matches_decoding_each_block_of_slots_alone(
-    tree: Path, random_weights: None
+    random_weights: None,
 ) -> None:
+    """Decoding all target blocks at once equals decoding each block alone."""
     aion = encode_module.model()
-    row = predictions_module.source("tokens").head(1).to_pylist()[0]
+    row = {survey: [0] * TOKEN_COUNTS[survey] for survey in STORE_COLUMNS}
     encoded, encoder_mask, _ = encode_module.context(predictions_module.inputs(row))
 
     batched = predictions_module.decode(
@@ -195,7 +112,10 @@ def test_one_batched_decode_matches_decoding_each_block_of_slots_alone(
         np.testing.assert_allclose(batched[key], alone.numpy(), atol=2e-3)
 
 
-def test_stored_image_probabilities_are_those_of_their_codes() -> None:
+def test_stored_image_codes_are_the_most_probable_in_order_with_their_probabilities_and_the_mass_left() -> (
+    None
+):
+    """Stored image codes are the most probable in order, with their probabilities and the mass outside them."""
     log_probabilities = np.log(
         np.random.default_rng(2).dirichlet(
             np.full(MODALITY_INFO["tok_image"]["vocab_size"], 0.5), size=3
@@ -206,13 +126,21 @@ def test_stored_image_probabilities_are_those_of_their_codes() -> None:
 
     codes = np.concatenate([stored["codes"], stored["query_codes"]], axis=1)
     exact = np.exp(np.take_along_axis(log_probabilities, codes.astype(np.intp), axis=1))
+    np.testing.assert_array_equal(
+        codes, np.argsort(-log_probabilities, axis=1)[:, :TOP_CODES]
+    )
     np.testing.assert_array_equal(stored["probabilities"], exact[:, :KEPT])
     np.testing.assert_allclose(
         stored["query_probabilities"], exact[:, KEPT:], rtol=np.finfo(np.float16).eps
     )
+    np.testing.assert_allclose(
+        stored["rest"], 1 - exact[:, :KEPT].sum(axis=1), rtol=1e-6
+    )
+    np.testing.assert_allclose(stored["tails"], 1 - exact.sum(axis=1), rtol=1e-6)
 
 
 def test_probabilities_below_float32_range_are_stored_as_zero() -> None:
+    """Probabilities below float32's normal range are stored as exact zeros."""
     log_probabilities = np.full(
         (1, MODALITY_INFO["tok_image"]["vocab_size"]), -95, dtype=np.float32
     )

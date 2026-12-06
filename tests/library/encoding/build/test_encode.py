@@ -1,5 +1,3 @@
-from pathlib import Path
-
 import numpy as np
 import pyarrow.compute as pc
 import pytest
@@ -7,7 +5,6 @@ import torch
 from aion.fourm.modality_info import MODALITY_INFO
 from aion.modalities import DESISpectrum, LegacySurveyImage
 
-from alphauniverse import config
 from alphauniverse.config import (
     HSC_BANDS,
     HSC_TABLE_COLUMNS,
@@ -20,8 +17,7 @@ from alphauniverse.config import (
     TOKEN_SURVEYS,
 )
 from alphauniverse.encoding.build import encode as encode_module
-from alphauniverse.encoding.store import source
-from scripts.fixture import forget
+from tests.products import Fakes
 
 pytestmark = pytest.mark.usefixtures("random_weights")
 
@@ -77,6 +73,7 @@ def galaxy(seed: int, *, hsc: bool, desi: bool, sdss: bool) -> dict:
 def test_spectra_tokenize_as_aion_main_pads_them(
     modality: str, samples: int, dataset_pads: int, length: int
 ) -> None:
+    """Spectra are padded before tokenizing as AION's own pipeline pads them."""
     survey = getattr(encode_module, modality)
     row = spectrum(np.random.default_rng(2), samples, dataset_pads)
     padded = {
@@ -101,6 +98,7 @@ def test_spectra_tokenize_as_aion_main_pads_them(
 
 
 def test_each_survey_lands_in_its_own_cell_images_first() -> None:
+    """Each survey's encoded vectors are exactly its own tokens', with the image tokens first."""
     groups = encode_module.tokenize(galaxy(0, hsc=True, desi=True, sdss=True))
     _, modality_mask = encode_module.encode(groups)
     positions = encode_module.by_survey(
@@ -124,47 +122,44 @@ def test_each_survey_lands_in_its_own_cell_images_first() -> None:
     )
 
 
-def test_generated_stores_have_their_schemas_and_a_vector_per_token(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_generated_stores_hold_each_galaxy_in_order_with_a_vector_per_token(
+    products: Fakes, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Encoding writes both stores in dataset order, with one vector per token and none for missing surveys."""
     rows = [
         galaxy(0, hsc=True, desi=True, sdss=False),
         galaxy(1, hsc=False, desi=False, sdss=False),
         galaxy(2, hsc=False, desi=False, sdss=True),
     ]
-    monkeypatch.setattr(config, "BUILD_DIR", tmp_path)
     monkeypatch.setattr(encode_module, "dataset", lambda *_: rows)
-    forget()
 
-    try:
-        encode_module.generate_embeddings()
+    encode_module.generate_embeddings()
 
-        table = source("encoded").to_table(
-            columns=["ls", "hsc", *SPECTRUM_MODES.values(), REDSHIFT]
-        )
-        vectors = {
-            column: pc.list_value_length(table.column(column)).to_pylist()
-            for column in table.column_names
-        }
-        assert vectors["ls"] == [
-            LegacySurveyImage.num_tokens + len(LS_TABLE_COLUMNS)
-        ] * len(rows)
-        assert vectors["hsc"] == [
-            LegacySurveyImage.num_tokens + len(HSC_TABLE_COLUMNS)
-            if row[TOKEN_SURVEYS["hsc"]]
-            else None
+    vectors = {
+        column: pc.list_value_length(products.encoded.cells(column)).to_pylist()
+        for column in ("ls", "hsc", *SPECTRUM_MODES.values(), REDSHIFT)
+    }
+    for store in (products.encoded, products.tokens):
+        assert store.object_ids().to_pylist() == [row[OBJECT_ID] for row in rows]
+        for column, lengths in vectors.items():
+            assert pc.list_value_length(store.cells(column)).to_pylist() == lengths
+    assert vectors["ls"] == [
+        LegacySurveyImage.num_tokens + len(LS_TABLE_COLUMNS)
+    ] * len(rows)
+    assert vectors["hsc"] == [
+        LegacySurveyImage.num_tokens + len(HSC_TABLE_COLUMNS)
+        if row[TOKEN_SURVEYS["hsc"]]
+        else None
+        for row in rows
+    ]
+    for survey in SPECTRUM_MODES.values():
+        assert vectors[survey] == [
+            DESISpectrum.num_tokens if row[TOKEN_SURVEYS[survey]] else None
             for row in rows
         ]
-        for survey in SPECTRUM_MODES.values():
-            assert vectors[survey] == [
-                DESISpectrum.num_tokens if row[TOKEN_SURVEYS[survey]] else None
-                for row in rows
-            ]
-        assert vectors[REDSHIFT] == [
-            1
-            if any(row[TOKEN_SURVEYS[survey]] for survey in SPECTRUM_MODES.values())
-            else None
-            for row in rows
-        ]
-    finally:
-        forget()
+    assert vectors[REDSHIFT] == [
+        1
+        if any(row[TOKEN_SURVEYS[survey]] for survey in SPECTRUM_MODES.values())
+        else None
+        for row in rows
+    ]

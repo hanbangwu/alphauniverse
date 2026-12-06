@@ -23,7 +23,7 @@ from alphauniverse.config import (
     tensor,
 )
 from alphauniverse.dataset.dataset import usable
-from alphauniverse.encoding.store import tokens
+from alphauniverse.encoding.store import TOKENS_STORE
 from alphauniverse.predictions import store as predictions
 from alphauniverse.predictions.build import aion_predictions, observations
 from benchmarks.common import environment, git, memory
@@ -50,7 +50,7 @@ def chunks(galaxies: np.ndarray) -> list[np.ndarray]:
 
 
 def own_codes(mode: str, galaxies: np.ndarray, first: int, count: int) -> np.ndarray:
-    cells = observations.taken(tokens().column(MODE_SURVEYS[mode]), galaxies)
+    cells = observations.taken(TOKENS_STORE.cells(MODE_SURVEYS[mode]), galaxies)
     codes = pc.list_slice(cells, first, first + count).flatten().to_numpy()
     return codes.reshape(len(galaxies), count).astype(np.int64)
 

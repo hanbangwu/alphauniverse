@@ -1,5 +1,4 @@
 import numpy as np
-import pyarrow as pa
 import torch
 from aion.fourm.modality_info import MODALITY_INFO
 from aion.modalities import DESISpectrum
@@ -259,7 +258,7 @@ def deviation(moments: torch.Tensor) -> np.ndarray:
 
 
 def widths(
-    rows: pa.RecordBatch, depths: dict[str, np.ndarray]
+    rows: predictions.PredictionRows, depths: dict[str, np.ndarray]
 ) -> dict[str, np.ndarray]:
     found = {}
     for mode, survey in IMAGE_MODES.items():
@@ -279,7 +278,7 @@ def widths(
         )
     for mode in TABLE_MODES:
         probabilities, values = (
-            predictions.table_value_probabilities(rows, mode),
+            rows.table_values(mode),
             aion_predictions.bin_values(mode),
         )
         lower, upper = (
@@ -293,10 +292,10 @@ def widths(
 def predictive_widths() -> dict[str, np.ndarray]:
     with np.load(benchmark_artifact("observed_reference")) as references:
         depths = {mode: references[f"{mode}_depth"] for mode in MODES}
-    count = predictions.predictions().num_rows
+    count = predictions.PREDICTIONS_STORE.count()
     found = {mode: np.empty(count, np.float32) for mode in MODES}
     start = 0
-    for rows in tqdm(predictions.predictions().to_batches(), desc="widths"):
+    for rows in tqdm(predictions.PREDICTIONS_STORE.batches(), desc="widths"):
         for mode, values in widths(rows, depths).items():
             found[mode][start : start + rows.num_rows] = values
         start += rows.num_rows

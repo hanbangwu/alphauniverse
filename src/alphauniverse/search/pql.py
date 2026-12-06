@@ -22,7 +22,6 @@ from alphauniverse.config import (
     SALIENCY_SAMPLE,
     SPECTRUM_MODES,
     SPECTRUM_TOKEN_FLOOR,
-    SPECTRUM_TOKEN_RANK,
     TABLE_MODES,
     WIDTHS,
     GalaxyIndex,
@@ -31,14 +30,13 @@ from alphauniverse.config import (
 )
 from alphauniverse.encoding.store import observed
 from alphauniverse.predictions.store import (
-    array,
+    PREDICTIONS_STORE,
+    PredictionRows,
     basis,
     dense_image_tokens,
     distributions,
-    predictions,
     row,
     spectrum_token_coefficients,
-    table_value_probabilities,
     top_image_tokens,
 )
 from alphauniverse.predictions.whole_mode import contributions, whole_mode_totals
@@ -46,11 +44,6 @@ from alphauniverse.predictions.whole_mode import contributions, whole_mode_total
 OBSERVED_IN = {
     mode: survey for mode, survey in MODE_SURVEYS.items() if survey in OBSERVATIONS
 }
-QUERY_COLUMNS = tuple(
-    f"{survey}_{name}"
-    for survey in IMAGE_MODES.values()
-    for name in ("query_codes", "query_probabilities", "tails")
-)
 TABLE_SLOTS = tuple(
     (mode, slot) for mode, (_, count, _) in TABLE_MODES.items() for slot in range(count)
 )
@@ -186,19 +179,16 @@ def image_token_overlaps(
 
 
 def spectrum_token_overlaps(
-    rows: pa.RecordBatch, survey: str, slots: slice | np.ndarray, query: np.ndarray
+    rows: PredictionRows, survey: str, slots: slice | np.ndarray, query: np.ndarray
 ) -> np.ndarray:
     _, _, mean_square, projected_mean = basis()[survey]
     weights = projected_mean + query
-    quantized = array(
-        rows, f"{survey}_coefficients", DESISpectrum.num_tokens - 1, SPECTRUM_TOKEN_RANK
-    )[:, slots]
+    quantized = rows.spectrum_coefficients(survey)[:, slots]
     overlaps = (
         mean_square
         + np.einsum("...r,r->...", query, projected_mean)
-        + array(rows, f"{survey}_offsets", DESISpectrum.num_tokens - 1)[:, slots]
-        * weights.sum(axis=-1)
-        + array(rows, f"{survey}_steps", DESISpectrum.num_tokens - 1)[:, slots]
+        + rows.spectrum_offsets(survey)[:, slots] * weights.sum(axis=-1)
+        + rows.spectrum_steps(survey)[:, slots]
         * np.einsum("...r,...r->...", quantized, weights)
     )
     return np.maximum(overlaps, SPECTRUM_TOKEN_FLOOR)
@@ -214,7 +204,7 @@ def table_value_overlaps(
 
 
 def query_forms(
-    own: pa.RecordBatch, selected: dict[str, np.ndarray | slice]
+    own: PredictionRows, selected: dict[str, np.ndarray | slice]
 ) -> dict[str, np.ndarray]:
     forms = {}
     for mode, slots in selected.items():
@@ -225,7 +215,7 @@ def query_forms(
                 0
             ]
         else:
-            forms[mode] = table_value_probabilities(own, mode)[0, slots]
+            forms[mode] = own.table_values(mode)[0, slots]
     return forms
 
 
@@ -234,7 +224,7 @@ def galaxy_forms(galaxy: int) -> dict[str, np.ndarray]:
 
 
 def log_overlaps(
-    rows: pa.RecordBatch, mode: str, slots: np.ndarray | slice, form: np.ndarray
+    rows: PredictionRows, mode: str, slots: np.ndarray | slice, form: np.ndarray
 ) -> np.ndarray:
     if mode in IMAGE_MODES:
         overlaps = image_token_overlaps(
@@ -243,14 +233,12 @@ def log_overlaps(
     elif mode in SPECTRUM_MODES:
         overlaps = spectrum_token_overlaps(rows, SPECTRUM_MODES[mode], slots, form)
     else:
-        overlaps = table_value_overlaps(
-            table_value_probabilities(rows, mode), slots, form
-        )
+        overlaps = table_value_overlaps(rows.table_values(mode), slots, form)
     return np.log(np.maximum(overlaps, PROBABILITY_FLOOR, out=overlaps))
 
 
 def cross_overlaps(
-    rows: pa.RecordBatch, mode: str, form: np.ndarray
+    rows: PredictionRows, mode: str, form: np.ndarray
 ) -> Iterator[tuple[slice, np.ndarray]]:
     if mode in IMAGE_MODES:
         codes, probabilities, spread = top_image_tokens(
@@ -273,11 +261,9 @@ def cross_overlaps(
         return
     survey = SPECTRUM_MODES[mode]
     _, _, mean_square, projected_mean = basis()[survey]
-    quantized = array(
-        rows, f"{survey}_coefficients", DESISpectrum.num_tokens - 1, SPECTRUM_TOKEN_RANK
-    )
-    offsets = array(rows, f"{survey}_offsets", DESISpectrum.num_tokens - 1)[..., None]
-    steps = array(rows, f"{survey}_steps", DESISpectrum.num_tokens - 1)[..., None]
+    quantized = rows.spectrum_coefficients(survey)
+    offsets = rows.spectrum_offsets(survey)[..., None]
+    steps = rows.spectrum_steps(survey)[..., None]
     weights = projected_mean + form
     base = mean_square + np.einsum("br,r->b", form, projected_mean)
     totals = weights.sum(axis=-1)
@@ -291,24 +277,18 @@ def cross_overlaps(
 
 
 def threaded(
-    compute: Callable[[pa.RecordBatch], np.ndarray], batches: list[pa.RecordBatch]
+    compute: Callable[[PredictionRows], np.ndarray], batches: list[PredictionRows]
 ) -> np.ndarray:
     with ThreadPoolExecutor(THREADS) as pool:
         return np.concatenate(list(pool.map(compute, batches)))
 
 
-def slices(rows: pa.RecordBatch) -> list[pa.RecordBatch]:
+def slices(rows: PredictionRows) -> list[PredictionRows]:
     size = math.ceil(rows.num_rows / THREADS)
     return [rows.slice(start, size) for start in range(0, rows.num_rows, size)]
 
 
-def gathered(galaxies: np.ndarray) -> pa.RecordBatch:
-    gallery = predictions().drop_columns(QUERY_COLUMNS)
-    rows = [gallery.slice(galaxy, 1) for galaxy in galaxies.tolist()]
-    return pa.concat_tables(rows).combine_chunks().to_batches()[0]
-
-
-def best_log_overlaps(rows: pa.RecordBatch, mode: str, form: np.ndarray) -> np.ndarray:
+def best_log_overlaps(rows: PredictionRows, mode: str, form: np.ndarray) -> np.ndarray:
     best = np.empty((rows.num_rows, len(form)))
     for chunk, overlaps in cross_overlaps(rows, mode, form):
         best[chunk] = overlaps.max(axis=1)
@@ -317,7 +297,7 @@ def best_log_overlaps(rows: pa.RecordBatch, mode: str, form: np.ndarray) -> np.n
 
 def basket_maps(
     galaxy: int,
-    rows: pa.RecordBatch,
+    rows: PredictionRows,
     selected: dict[str, np.ndarray],
     peaks: dict[str, np.ndarray],
 ) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
@@ -345,7 +325,7 @@ def basket_sum(galaxy: int, mode: str, slots: tuple[int, ...]) -> np.ndarray:
         form = query_forms(row(galaxy), {mode: np.array(slots)})[mode]
         return threaded(
             lambda rows: best_log_overlaps(rows, mode, form).sum(axis=1),
-            predictions().to_batches(),
+            PREDICTIONS_STORE.batches(),
         )
 
 
@@ -356,7 +336,7 @@ def slot_peaks(forms: dict[str, np.ndarray]) -> np.ndarray:
 
 
 def sums(
-    rows: pa.RecordBatch,
+    rows: PredictionRows,
     selected: dict[str, np.ndarray],
     forms: dict[str, np.ndarray],
 ) -> dict[str, np.ndarray]:
@@ -380,7 +360,7 @@ def agreements(galaxy: int) -> Agreements:
         return built(galaxy)
 
 
-def agreement_rows(rows: pa.RecordBatch, forms: dict[str, np.ndarray]) -> np.ndarray:
+def agreement_rows(rows: PredictionRows, forms: dict[str, np.ndarray]) -> np.ndarray:
     return np.concatenate(
         [log_overlaps(rows, mode, slice(None), forms[mode]) for mode in MODES], axis=1
     )
@@ -388,7 +368,7 @@ def agreement_rows(rows: pa.RecordBatch, forms: dict[str, np.ndarray]) -> np.nda
 
 def built(galaxy: int) -> Agreements:
     values = threaded(
-        partial(agreement_rows, forms=galaxy_forms(galaxy)), predictions().to_batches()
+        partial(agreement_rows, forms=galaxy_forms(galaxy)), PREDICTIONS_STORE.batches()
     )
     others = np.arange(len(values)) != galaxy
     means = (values.sum(axis=0, dtype=np.float64) - values[galaxy]) / others.sum()
@@ -411,7 +391,7 @@ def products(values: np.ndarray, weights: np.ndarray) -> np.ndarray:
 
 def column_sums(galaxy: int, selected: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     forms = query_forms(row(galaxy), selected)
-    batches = [sums(rows, selected, forms) for rows in predictions().to_batches()]
+    batches = [sums(rows, selected, forms) for rows in PREDICTIONS_STORE.batches()]
     return {
         mode: np.concatenate([batch[mode] for batch in batches]) for mode in selected
     }
@@ -453,7 +433,7 @@ def by_mode(values: np.ndarray) -> dict[str, np.ndarray]:
 
 
 def maps(
-    forms: dict[str, np.ndarray], peaks: np.ndarray, rows: pa.RecordBatch
+    forms: dict[str, np.ndarray], peaks: np.ndarray, rows: PredictionRows
 ) -> dict[str, np.ndarray]:
     return by_mode(np.exp(agreement_rows(rows, forms) - peaks))
 
@@ -471,7 +451,7 @@ def saliency(query: Selection) -> np.ndarray:
 
 
 def saliency_sample(galaxy: int) -> np.ndarray:
-    others = np.delete(np.arange(predictions().num_rows), galaxy)
+    others = np.delete(np.arange(PREDICTIONS_STORE.count()), galaxy)
     return np.random.default_rng(galaxy).choice(
         others, min(SALIENCY_SAMPLE, len(others)), replace=False
     )
@@ -481,7 +461,7 @@ def saliency_sample(galaxy: int) -> np.ndarray:
 def sampled(galaxy: int, anywhere: frozenset[str]) -> Agreements:
     with BUILDING:
         forms = galaxy_forms(galaxy)
-        parts = slices(gathered(saliency_sample(galaxy)))
+        parts = slices(PREDICTIONS_STORE.take(saliency_sample(galaxy)))
         values = threaded(partial(agreement_rows, forms=forms), parts).astype(
             np.float64
         )
@@ -565,7 +545,7 @@ def search(query: Query) -> Results:
     galaxies = ranked(
         scored, query.galaxy, query.matches, selected if query.observed_only else ()
     )
-    rows = gathered(galaxies)
+    rows = PREDICTIONS_STORE.take(galaxies)
     shown, positions = basket_maps(
         query.galaxy, rows, positional, selected_peaks(peaks, positional)
     )
@@ -598,5 +578,5 @@ def mode_search(query: ModeQuery) -> ModeResults:
         scored[galaxies],
         {mode: values[galaxies] for mode, values in contributed.items()},
         predicted(totals, galaxies),
-        maps(forms, slot_peaks(forms), gathered(galaxies)),
+        maps(forms, slot_peaks(forms), PREDICTIONS_STORE.take(galaxies)),
     )

@@ -3,28 +3,23 @@ from itertools import batched
 from typing import NamedTuple
 
 import numpy as np
-import pyarrow as pa
 import torch
 from aion.fourm.modality_info import MODALITY_INFO
 from aion.modalities import DESISpectrum, LegacySurveyImage
-from safetensors.numpy import save_file
 from tqdm import tqdm
 
 from alphauniverse.config import (
     KEPT,
-    PREDICTIONS,
     PROBABILITY_FLOOR,
     REDSHIFT,
     SEED,
     SPECTRUM_TOKEN_RANK,
-    STORE_COLUMNS,
     TOP_CODES,
-    artifact,
     device,
-    replacing,
 )
 from alphauniverse.encoding.build import encode
-from alphauniverse.encoding.store import source
+from alphauniverse.encoding.store import TOKENS_STORE, galaxy_rows
+from alphauniverse.predictions.store import PREDICTIONS_STORE
 
 CHUNK = 128
 LEVELS = np.iinfo(np.uint8).max
@@ -86,30 +81,6 @@ SPECTRUM_TOKEN_TARGETS = {
     key: np.arange(1, DESISpectrum.num_tokens) for key in SPECTRA.values()
 }
 TARGETS = {key: mode.positions for mode in MODES for key in mode.keys}
-
-
-def prediction_batch(records: list[dict[str, np.ndarray]]) -> pa.RecordBatch:
-    columns = []
-    for field in PREDICTIONS:
-        flat = np.concatenate([values[field.name] for values in records])
-        columns.append(
-            pa.FixedSizeListArray.from_arrays(flat, field.type.list_size)
-            if pa.types.is_fixed_size_list(field.type)
-            else pa.array(flat)
-        )
-    return pa.record_batch(columns, schema=PREDICTIONS)
-
-
-def save_prediction_basis(fitted: dict[str, tuple[np.ndarray, np.ndarray]]) -> None:
-    with replacing(artifact("probability_basis")) as path:
-        save_file(
-            {
-                f"{survey}_{name}": np.ascontiguousarray(value)
-                for survey, pair in fitted.items()
-                for name, value in zip(("mean", "directions"), pair, strict=True)
-            },
-            path,
-        )
 
 
 def inputs(row: dict) -> dict[str, torch.Tensor]:
@@ -240,11 +211,9 @@ def coefficients(
 
 
 def rows(description: str) -> Iterator[dict]:
-    dataset = source("tokens")
-    with tqdm(total=dataset.count_rows(), desc=description) as progress:
-        for batch in dataset.to_batches(columns=["object_id", *STORE_COLUMNS]):
-            yield from batch.to_pylist()
-            progress.update(batch.num_rows)
+    yield from tqdm(
+        galaxy_rows(TOKENS_STORE), total=TOKENS_STORE.count(), desc=description
+    )
 
 
 def bases() -> dict[str, tuple[np.ndarray, np.ndarray]]:
@@ -283,19 +252,12 @@ def record(
 
 def generate_predictions() -> None:
     fitted = bases()
-    save_prediction_basis(fitted)
-    with (
-        replacing(artifact("probabilities")) as path,
-        pa.ipc.new_file(path, PREDICTIONS) as writer,
-    ):
+    PREDICTIONS_STORE.save_basis(fitted)
+    with PREDICTIONS_STORE.writer() as writer:
         for chunk in batched(rows("predict"), BATCH):
-            writer.write_batch(
-                prediction_batch(
-                    [
-                        record(
-                            row["object_id"], predictions(inputs(row), TARGETS), fitted
-                        )
-                        for row in chunk
-                    ]
-                )
+            writer.write(
+                [
+                    record(row["object_id"], predictions(inputs(row), TARGETS), fitted)
+                    for row in chunk
+                ]
             )

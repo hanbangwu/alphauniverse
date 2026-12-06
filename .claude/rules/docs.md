@@ -28,5 +28,5 @@ paths:
   - `docs/references.bib`: every paper the docs cite, cited with `:cite:p:` or `:cite:t:`, its title in double braces to keep its case; `docs/references.rst` lists them.
 - `concepts.rst`, `references.rst`, `references.bib`, `figures/`, and the `methods/` pages and glossary entries both repositories have, are separate copies in `alphauniverse` and `alphauniverse-web`: a change to one is made to the other.
 - Facts the code holds (schemas, routes) are rendered from it by Sphinx, not restated.
-- Schematics explain a concept, never the UI's layout. A figure drawn from data is built when the docs build, from a committed report under `docs/benchmarks/` or the fixture, and names what produced it; it is never a screenshot or a committed image of a plot.
+- Schematics explain a concept, never the UI's layout. A figure drawn from data is built when the docs build, from a committed report under `docs/benchmarks/`, and names what produced it; it is never a screenshot or a committed image of a plot.
 - A rule goes in the narrowest place it applies: a path-scoped file in `.claude/rules/` when it concerns certain files, `CLAUDE.md` only when it applies to the whole repository.

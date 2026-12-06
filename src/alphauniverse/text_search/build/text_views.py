@@ -3,7 +3,7 @@ from collections.abc import Callable
 from concurrent.futures import Executor, ProcessPoolExecutor, ThreadPoolExecutor
 from functools import cache, partial
 from io import BytesIO
-from pathlib import Path
+from typing import Protocol
 
 import numpy as np
 import PIL.Image
@@ -34,8 +34,9 @@ from alphauniverse.config import (
     VIEWS_PER_PART,
     WEMM_DIM,
     SpectrumSurvey,
-    artifact,
     save_table,
+    stored,
+    stored_table,
 )
 from alphauniverse.dataset.dataset import dataset, image, predicted_image, samples
 from alphauniverse.encoding import store as encoding
@@ -80,21 +81,6 @@ def weights(galaxies: np.ndarray) -> np.ndarray:
         else:
             columns.append(np.ones(len(galaxies)))
     return np.stack(columns, axis=1)
-
-
-def rows(galaxies: np.ndarray, mode: str) -> pa.RecordBatch:
-    table = predictions.predictions()
-    table = table.select(
-        [TABLE_MODES[mode][0]]
-        if mode in TABLE_MODES
-        else [
-            name
-            for name in table.column_names
-            if name.startswith(f"{MODE_SURVEYS[mode]}_")
-        ]
-    )
-    sliced = [table.slice(galaxy, 1) for galaxy in galaxies.tolist()]
-    return pa.concat_tables(sliced).combine_chunks().to_batches()[0]
 
 
 def augmented(picture: PIL.Image.Image, rng: np.random.Generator) -> PIL.Image.Image:
@@ -164,9 +150,11 @@ def realized(
     pool: Executor,
 ) -> list[PIL.Image.Image] | list[str]:
     if kind == "aion_prediction":
-        predicted = predictions.aion_prediction(mode, galaxies)
+        predicted = predictions.AION_PREDICTIONS_STORE.prediction(mode, galaxies)
     elif kind == "sample":
-        predicted = aion_predictions.sampled(rows(galaxies, mode), mode, rng)
+        predicted = aion_predictions.sampled(
+            predictions.PREDICTIONS_STORE.take(galaxies), mode, rng
+        )
     if mode in IMAGE_MODES:
         survey = IMAGE_MODES[mode]
         encoded = (
@@ -296,21 +284,48 @@ def held_out_views(pool: Executor) -> pa.Table:
     )
 
 
-def part_path(index: int) -> Path:
-    return artifact("text_views") / f"part-{index:05d}.arrow"
+class TextViews(Protocol):
+    """Text views in numbered parts, and the held-out views as part ``None``.
+
+    A part is a table of ``config.TEXT_VIEWS``: each view's galaxy, its type's
+    position in ``VIEW_TYPES`` and its WeMM-Embedding embedding.
+    """
+
+    def exists(self, part: int | None) -> bool: ...
+
+    def views(self, part: int | None) -> pa.Table: ...
+
+    def save(self, part: int | None, views: pa.Table) -> None: ...
 
 
-def written(path: Path, table: Callable[[], pa.Table]) -> None:
-    if not path.exists():
-        save_table(path, table())
+class TextViewFiles:
+    def place(self, part: int | None) -> tuple[str, int | None]:
+        return ("text_views_held_out", None) if part is None else ("text_views", part)
+
+    def exists(self, part: int | None) -> bool:
+        return stored(*self.place(part))
+
+    def views(self, part: int | None) -> pa.Table:
+        return stored_table(*self.place(part)).to_table()
+
+    def save(self, part: int | None, views: pa.Table) -> None:
+        role, index = self.place(part)
+        save_table(role, views, index)
+
+
+TEXT_VIEWS_STORE: TextViews = TextViewFiles()
+
+
+def written(part: int | None, table: Callable[[], pa.Table]) -> None:
+    if not TEXT_VIEWS_STORE.exists(part):
+        TEXT_VIEWS_STORE.save(part, table())
 
 
 def generate_text_views() -> None:
-    artifact("text_views").mkdir(exist_ok=True)
     galaxies = training()
     found = weights(galaxies)
     context = multiprocessing.get_context("spawn")
     with ProcessPoolExecutor(PLOTTERS, mp_context=context) as pool:
-        written(artifact("text_views_held_out"), partial(held_out_views, pool))
+        written(None, partial(held_out_views, pool))
         for index in tqdm(range(TEXT_VIEW_PARTS), desc="text views"):
-            written(part_path(index), partial(part, index, galaxies, found, pool))
+            written(index, partial(part, index, galaxies, found, pool))

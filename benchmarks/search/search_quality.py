@@ -18,7 +18,7 @@ from alphauniverse.config import (
     TOKEN_SURVEYS,
 )
 from alphauniverse.encoding import store as encoding
-from alphauniverse.encoding.store import source
+from alphauniverse.encoding.store import TOKENS_STORE
 from alphauniverse.predictions import store as predictions
 from alphauniverse.search import pql
 from benchmarks.common import (
@@ -78,11 +78,14 @@ def selections(galaxy: int, rng: np.random.Generator) -> dict[str, pql.Query]:
     return kinds
 
 
-def hidden(galaxies: np.ndarray) -> pa.RecordBatch:
+def hidden(galaxies: np.ndarray) -> predictions.PredictionRows:
     from alphauniverse.encoding.build import encode
     from alphauniverse.predictions.build import predictions as predictions_module
 
-    table = source("tokens").to_table(columns=["galaxy", *TOKEN_SURVEYS])
+    table = pa.table(
+        {"galaxy": TOKENS_STORE.object_ids()}
+        | {survey: TOKENS_STORE.cells(survey) for survey in TOKEN_SURVEYS}
+    )
     records = []
     for row in table.take(galaxies).to_pylist():
         row |= dict.fromkeys((*SPECTRUM_MODES.values(), REDSHIFT))
@@ -90,10 +93,15 @@ def hidden(galaxies: np.ndarray) -> pa.RecordBatch:
         predicted = predictions_module.decode(encoded, mask, predictions_module.TARGETS)
         records.append(
             predictions_module.record(
-                row["galaxy"], predicted, predictions.prediction_basis()
+                row["galaxy"],
+                predicted,
+                {
+                    survey: predictions.PREDICTIONS_STORE.basis(survey)
+                    for survey in SPECTRUM_MODES.values()
+                },
             )
         )
-    return predictions_module.prediction_batch(records)
+    return predictions.ArrowRows(predictions.prediction_batch(records))
 
 
 def bias(

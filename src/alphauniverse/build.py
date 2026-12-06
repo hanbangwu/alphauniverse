@@ -10,7 +10,6 @@ from alphauniverse.config import (
     GRAM_NAMES,
     MODES,
     STORES,
-    artifact,
 )
 from alphauniverse.encoding.build.encode import generate_embeddings
 from alphauniverse.predictions.build.aion_predictions import generate_aion_predictions
@@ -70,10 +69,9 @@ def build(repository: str | None = None, fresh: bool = False) -> None:
     """
     if fresh:
         shutil.rmtree(config.BUILD_DIR, ignore_errors=True)
-    config.BUILD_DIR.mkdir(parents=True, exist_ok=True)
     ran = False
     for step, roles in STEPS.items():
-        if ran or not all(artifact(role).exists() for role in roles):
+        if ran or not all(config.stored(role) for role in roles):
             step()
             ran = True
     if repository is None:

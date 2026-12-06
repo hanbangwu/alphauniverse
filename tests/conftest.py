@@ -1,34 +1,16 @@
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
-
-@pytest.fixture(scope="session")
-def galaxies() -> int:
-    from scripts.fixture import GALAXIES
-
-    return GALAXIES
+from tests.products import Fakes, fakes, using
 
 
-@pytest.fixture(scope="session")
-def tree() -> Iterator[Path]:
-    from datasets import load_from_disk
-
-    from alphauniverse import config
-    from alphauniverse.dataset import dataset as dataset_module
-    from scripts.fixture import GALAXIES, build
-
-    fixtures = Path(__file__).parent.parent / ".fixtures"
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(config, "BUILD_DIR", fixtures)
-        patch.setattr(
-            dataset_module,
-            "load_dataset",
-            lambda *_, **__: load_from_disk(config.BUILD_DIR / "dataset"),
-        )
-        yield build(GALAXIES)
+@pytest.fixture
+def products() -> Iterator[Fakes]:
+    with using(fakes()) as found:
+        yield found
 
 
 @pytest.fixture(scope="module")
@@ -58,16 +40,3 @@ def random_weights() -> Iterator[None]:
         patch.setattr(encode_module, "model", lambda: network)
         yield
     encode_module.CodecManager._load_codec_from_hf.cache_clear()
-
-
-@pytest.fixture
-def fp32_precision() -> Iterator[Callable[[object, str], None]]:
-    saved: list[tuple[object, str]] = []
-
-    def set_precision(backend: object, precision: str) -> None:
-        saved.append((backend, backend.fp32_precision))
-        backend.fp32_precision = precision
-
-    yield set_precision
-    for backend, precision in reversed(saved):
-        backend.fp32_precision = precision

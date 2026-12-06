@@ -47,7 +47,7 @@ Run the tests and linters
    uv run ruff check src benchmarks scripts tests modal_app.py
    uv run ruff format src benchmarks scripts tests modal_app.py
 
-Tests need no Modal, GPU or network. Each run replaces ``.fixtures`` with the fixture.
+Tests need no Modal, GPU or network.
 
 Run a benchmark
 ---------------

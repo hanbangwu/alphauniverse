@@ -1,12 +1,10 @@
 from collections.abc import Callable
-from typing import NamedTuple
+from typing import NamedTuple, Protocol
 
 import numpy as np
-import pyarrow as pa
 import torch
 from aion.fourm.modality_info import MODALITY_INFO
 from aion.modalities import LegacySurveyImage
-from safetensors.torch import save_file
 from tqdm import tqdm
 
 from alphauniverse.config import (
@@ -16,14 +14,35 @@ from alphauniverse.config import (
     SPECTRUM_TOKEN_FLOOR,
     TOKEN_GRAMS,
     WIDTHS,
-    artifact,
     device,
-    replacing,
+    load_arrays,
+    save_arrays,
 )
 from alphauniverse.predictions import store as predictions
 
 ALIGNMENT = 32
 ROWS = 64 * LegacySurveyImage.num_tokens
+
+
+class Grams(Protocol):
+    """Each token gram: every galaxy's score against every galaxy, in ``tokens`` order."""
+
+    def gram(self, name: str) -> np.ndarray:
+        """The gram named in ``TOKEN_GRAMS``, ``float32``, galaxies × galaxies."""
+        ...
+
+    def save(self, name: str, gram: np.ndarray) -> None: ...
+
+
+class GramFiles:
+    def gram(self, name: str) -> np.ndarray:
+        return load_arrays(f"token_gram_{name}")["gram"]
+
+    def save(self, name: str, gram: np.ndarray) -> None:
+        save_arrays(f"token_gram_{name}", {"gram": gram})
+
+
+GRAMS_STORE: Grams = GramFiles()
 
 
 class Forms(NamedTuple):
@@ -38,15 +57,15 @@ def padded(vocabulary: int) -> int:
 
 
 def stacked(
-    parts: Callable[[pa.RecordBatch], tuple[np.ndarray, ...]],
+    parts: Callable[[predictions.PredictionRows], tuple[np.ndarray, ...]],
 ) -> list[torch.Tensor]:
-    table = predictions.predictions()
+    count = predictions.PREDICTIONS_STORE.count()
     stored, start = [], 0
-    for rows in table.to_batches():
+    for rows in predictions.PREDICTIONS_STORE.batches():
         tensors = [torch.tensor(array) for array in parts(rows)]
         if not stored:
             stored = [
-                tensor.new_empty((table.num_rows, *tensor.shape[1:]), device=device())
+                tensor.new_empty((count, *tensor.shape[1:]), device=device())
                 for tensor in tensors
             ]
         for target, tensor in zip(stored, tensors, strict=True):
@@ -56,7 +75,7 @@ def stacked(
 
 
 def image_forms(survey: str) -> Forms:
-    def parts(rows: pa.RecordBatch) -> tuple[np.ndarray, ...]:
+    def parts(rows: predictions.PredictionRows) -> tuple[np.ndarray, ...]:
         codes, probabilities, spread = predictions.query_image_tokens(
             rows, survey, slice(None)
         )
@@ -71,7 +90,7 @@ def image_forms(survey: str) -> Forms:
         tile[..., : MODALITY_INFO["tok_image"]["vocab_size"]] = spread[part, :, None]
         return tile.scatter_(-1, codes[part], probabilities[part])
 
-    return Forms(dense, 0.0, PROBABILITY_FLOOR, predictions.predictions().num_rows)
+    return Forms(dense, 0.0, PROBABILITY_FLOOR, predictions.PREDICTIONS_STORE.count())
 
 
 def spectrum_forms(survey: str) -> Forms:
@@ -86,13 +105,13 @@ def spectrum_forms(survey: str) -> Forms:
         lambda part: coefficients[part],
         float(mean_square - projected_mean @ projected_mean),
         SPECTRUM_TOKEN_FLOOR,
-        predictions.predictions().num_rows,
+        predictions.PREDICTIONS_STORE.count(),
     )
 
 
 def table_forms(mode: str) -> Forms:
-    def parts(rows: pa.RecordBatch) -> tuple[np.ndarray]:
-        values = predictions.table_value_probabilities(rows, mode)
+    def parts(rows: predictions.PredictionRows) -> tuple[np.ndarray]:
+        values = rows.table_values(mode)
         padding = padded(values.shape[-1]) - values.shape[-1]
         return (np.pad(values, ((0, 0), (0, 0), (0, padding))),)
 
@@ -101,7 +120,7 @@ def table_forms(mode: str) -> Forms:
         lambda part: values[part],
         0.0,
         PROBABILITY_FLOOR,
-        predictions.predictions().num_rows,
+        predictions.PREDICTIONS_STORE.count(),
     )
 
 
@@ -164,7 +183,6 @@ def generate_token_grams() -> None:
     try:
         for mode in TOKEN_GRAMS:
             for name, matrix in gram(mode, forms(mode)).items():
-                with replacing(artifact(f"token_gram_{name}")) as path:
-                    save_file({"gram": matrix}, path)
+                GRAMS_STORE.save(name, matrix.cpu().numpy())
     finally:
         torch.backends.cuda.matmul.fp32_precision = previous

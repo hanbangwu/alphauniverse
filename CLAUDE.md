@@ -7,7 +7,7 @@ This repository is the `alphauniverse` library. The website is built on it in `a
 | Path                 | Description                                            |
 | -------------------- | ------------------------------------------------------ |
 | `src/alphauniverse/` | Library: search, predictions and the build of its data |
-| `scripts/`           | Dataset build, test fixture                            |
+| `scripts/`           | Dataset build                                          |
 | `benchmarks/`        | Benchmarks of the library, run locally                 |
 | `tests/`             | pytest suite                                           |
 | `docs/`              | Sphinx documentation and benchmark reports             |
@@ -56,7 +56,6 @@ uv run --group docs make -C docs html
 - No no-ops: passing a parameter its default, redeclaring a type a value already has, or guarding a case that cannot happen. Typing constants is fine.
 - No hand-rolling: if appropriate, use library rather than writing our own code.
 - No linter-ignore rules, except excluding generated or vendored paths and settings a tool's documentation recommends.
-- Do not add comments (leave ones from generated, vendored, or scaffold files alone). Only library functions and classes get docstrings.
 - Code shared with `alphauniverse-web` is exported by the library for the website to import, or kept as a separate copy in each repository.
 - Library code should not contain code that only tests and benchmarks use. This rule applies even at the expense of performance. A build's own diagnostics (_e.g._ Weights & Biases logging) remain part of the library as appropriate. A test or benchmark should conform to and act on the library's behavior, never the other way around.
 
@@ -92,7 +91,7 @@ uv run --group docs make -C docs html
 
 - The documentation is both for the user to read and serves as internal documentation (readable by the public, but contains details on specific implementations and behind-the-scenes processes, decisions, and assumptions).
 - State only measured figures, or figures computed from them with the computation shown and consistent units.
-- Only use the full dataset (never the fixture) to measure production behavior.
+- Only use the full dataset to measure production behavior.
 - Do not mix figures from different machines or thread layouts in the same table.
 
 ## Writing

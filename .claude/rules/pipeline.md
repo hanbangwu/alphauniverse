@@ -22,6 +22,6 @@ paths:
 # Pipeline
 
 - A pull request that changes what a build step writes names the steps that must be rerun, in order.
-- A change to an artifact's schema updates `scripts/fixture.py` and the artifact's prose in `docs/dev/reference.rst` together.
-- A library build step writes each product through `alphauniverse.config.replacing` and lists it under its step in `alphauniverse.build.STEPS`.
+- A change to an artifact's schema updates the tests that put the artifact in as an input and its prose in `docs/dev/reference.rst` together.
+- Library code reads and writes each product only through its interface (a `Protocol` next to the module that reads it, with a file implementation and a `*_STORE` instance), which returns the stored data as it is stored; a build step lists each product it writes under its step in `alphauniverse.build.STEPS`.
 - Code that reads an artifact larger than one batch reads it in batches into preallocated arrays, and never holds a second copy of it.

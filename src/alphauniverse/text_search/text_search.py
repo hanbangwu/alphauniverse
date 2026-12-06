@@ -3,25 +3,28 @@ from __future__ import annotations
 from collections.abc import Callable
 from functools import cache
 from threading import Lock
-from typing import TYPE_CHECKING, Annotated, NamedTuple
+from typing import TYPE_CHECKING, Annotated, NamedTuple, Protocol
 
 import numpy as np
+import pyarrow as pa
 import torch
 import torch.nn.functional as F
 from huggingface_hub import hf_hub_download
 from pydantic import BaseModel, ConfigDict, Field
-from safetensors.numpy import load_file
 from tokenizers import Tokenizer
 
 from alphauniverse.config import (
     QUERY_PREFIX,
     WEMM,
     WEMM_DIM,
-    artifact,
     device,
+    load_arrays,
+    save_arrays,
+    save_table,
+    stored_table,
     tensor,
+    tensor_array,
 )
-from alphauniverse.encoding.store import source
 
 if TYPE_CHECKING:
     from sentence_transformers import SentenceTransformer
@@ -89,16 +92,52 @@ def embed_queries(texts: list[str]) -> np.ndarray:
     return model.encode_query(list(map(augmented, texts)), normalize_embeddings=True)
 
 
+class StoredTextVectors(Protocol):
+    """Each galaxy's text vector per mode, and the generic queries' mean embedding."""
+
+    def vectors(self) -> np.ndarray:
+        """``float32``, galaxies × modes × ``WEMM_DIM``, in ``tokens`` order."""
+        ...
+
+    def query_mean(self) -> np.ndarray:
+        """``float32``, ``WEMM_DIM``."""
+        ...
+
+    def save_vectors(self, object_ids: pa.Array, vectors: np.ndarray) -> None: ...
+
+    def save_query_mean(self, mean: np.ndarray) -> None: ...
+
+
+class TextVectorFiles:
+    def vectors(self) -> np.ndarray:
+        return tensor(stored_table("text_vectors").to_table().column("vectors"))
+
+    def query_mean(self) -> np.ndarray:
+        return load_arrays("text_query_mean")["query_mean"]
+
+    def save_vectors(self, object_ids: pa.Array, vectors: np.ndarray) -> None:
+        save_table(
+            "text_vectors",
+            pa.table({"object_id": object_ids, "vectors": tensor_array(vectors)}),
+        )
+
+    def save_query_mean(self, mean: np.ndarray) -> None:
+        save_arrays("text_query_mean", {"query_mean": mean})
+
+
+TEXT_VECTORS_STORE: StoredTextVectors = TextVectorFiles()
+
+
 @cache
 def text_vectors() -> TextVectors:
-    modes = tensor(source("text_vectors").to_table().column("vectors"))
+    modes = TEXT_VECTORS_STORE.vectors()
     vectors = torch.empty(len(modes), modes.shape[2])
     baseline = torch.zeros(modes.shape[1:])
     for start in range(0, len(modes), BATCH):
         rows = torch.from_numpy(np.array(modes[start : start + BATCH]))
         vectors[start : start + BATCH] = rows.sum(dim=1)
         baseline += rows.sum(dim=0)
-    query_mean = torch.from_numpy(load_file(artifact("text_query_mean"))["query_mean"])
+    query_mean = torch.from_numpy(TEXT_VECTORS_STORE.query_mean())
     return TextVectors(modes, vectors, baseline / len(modes), query_mean)
 
 

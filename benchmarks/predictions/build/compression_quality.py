@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import numpy as np
+import pyarrow as pa
 import torch
 from scipy.stats import pearsonr, rankdata
 
@@ -19,7 +20,7 @@ from alphauniverse.config import (
     galaxy_count,
 )
 from alphauniverse.encoding import store as encoding
-from alphauniverse.encoding.store import tokens
+from alphauniverse.encoding.store import TOKENS_STORE
 from alphauniverse.predictions import store as predictions
 from alphauniverse.predictions.build import predictions as predictions_module
 from benchmarks.common import (
@@ -65,7 +66,11 @@ def distributions(predicted: dict[str, np.ndarray], mode: Mode) -> np.ndarray:
 
 
 def predict(galaxies: np.ndarray, mode: Mode, hidden: bool = False) -> np.ndarray:
-    rows = tokens().select(STORE_COLUMNS).take(galaxies).to_pylist()
+    rows = (
+        pa.table({column: TOKENS_STORE.cells(column) for column in STORE_COLUMNS})
+        .take(galaxies)
+        .to_pylist()
+    )
     found = np.empty(
         (len(galaxies), slot_count(mode), compression.vocabulary(mode)),
         dtype=np.float16 if kind(mode) == "image" else np.float32,
@@ -336,7 +341,7 @@ def measure(name: str, sample: int, queries: int) -> dict[str, Any]:
     basis = (
         [
             torch.from_numpy(array).to(device)
-            for array in predictions.prediction_basis()[compression.survey(mode)]
+            for array in predictions.PREDICTIONS_STORE.basis(compression.survey(mode))
         ]
         if kind(mode) == "spectrum"
         else []

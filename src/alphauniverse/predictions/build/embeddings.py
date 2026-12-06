@@ -1,34 +1,79 @@
+from typing import Protocol
+
 import numpy as np
 import pyarrow as pa
 import torch
-from safetensors import safe_open
-from safetensors.numpy import load_file
-from safetensors.torch import save_file
 from tqdm import tqdm
 
 from alphauniverse.config import (
     GRAM_NAMES,
     SEARCH_RANK,
     TOKEN_EMBEDDING_RANK,
-    artifact,
     device,
-    replacing,
+    load_arrays,
+    save_arrays,
     save_table,
+    stored_table,
     tensor,
     tensor_array,
 )
-from alphauniverse.encoding.store import object_ids, source
+from alphauniverse.encoding.store import object_ids
+from alphauniverse.predictions.build.grams import GRAMS_STORE
+from alphauniverse.predictions.whole_mode import TOKEN_SEARCH_STORE
+
+
+class TokenEmbeddings(Protocol):
+    """Each gram's factorization, in ``tokens`` order."""
+
+    def parts(self, name: str) -> dict[str, np.ndarray]:
+        """A gram's ``queries`` and ``galleries`` (``float32``, galaxies × rank),
+        ``offsets`` (``float32``) and ``singular_values`` (``float64``)."""
+        ...
+
+    def save(self, name: str, parts: dict[str, np.ndarray]) -> None: ...
+
+
+class TokenEmbeddingFiles:
+    def parts(self, name: str) -> dict[str, np.ndarray]:
+        return load_arrays(f"token_embedding_{name}")
+
+    def save(self, name: str, parts: dict[str, np.ndarray]) -> None:
+        save_arrays(f"token_embedding_{name}", parts)
+
+
+class JointEmbedding(Protocol):
+    """Every galaxy's joint embedding, in ``tokens`` order."""
+
+    def embedding(self) -> np.ndarray:
+        """``float32``, galaxies × (``SEARCH_RANK`` × the number of grams)."""
+        ...
+
+    def save(self, object_ids: pa.Array, embedding: np.ndarray) -> None: ...
+
+
+class JointEmbeddingFiles:
+    def embedding(self) -> np.ndarray:
+        return tensor(stored_table("joint_embedding").to_table().column("embedding"))
+
+    def save(self, object_ids: pa.Array, embedding: np.ndarray) -> None:
+        save_table(
+            "joint_embedding",
+            pa.table({"object_id": object_ids, "embedding": tensor_array(embedding)}),
+        )
+
+
+TOKEN_EMBEDDINGS_STORE: TokenEmbeddings = TokenEmbeddingFiles()
+JOINT_EMBEDDING_STORE: JointEmbedding = JointEmbeddingFiles()
 
 BATCH = 1024
 
 
-def loaded(role: str, dtype: torch.dtype = torch.float64) -> torch.Tensor:
-    with safe_open(artifact(role), framework="pt") as stored:
-        found = stored.get_slice("gram")
-        gram = torch.empty(found.get_shape(), dtype=dtype, device=device())
-        for start in range(0, len(gram), BATCH):
-            rows = slice(start, start + BATCH)
-            gram[rows] = found[rows]
+def loaded(name: str, dtype: torch.dtype = torch.float64) -> torch.Tensor:
+    found = GRAMS_STORE.gram(name)
+    gram = torch.empty(found.shape, dtype=dtype, device=device())
+    for start in range(0, len(gram), BATCH):
+        rows = slice(start, start + BATCH)
+        gram[rows] = torch.from_numpy(found[rows])
     return gram
 
 
@@ -51,43 +96,39 @@ def embedding(gram: torch.Tensor) -> dict[str, torch.Tensor]:
     }
 
 
-def saved(role: str, found: dict[str, torch.Tensor]) -> None:
+def saved(name: str, found: dict[str, torch.Tensor]) -> None:
     singular_values = found.pop("singular_values")
-    with replacing(artifact(role)) as path:
-        save_file(
-            {
-                "singular_values": singular_values,
-                **{part: values.float().contiguous() for part, values in found.items()},
-            },
-            path,
-        )
+    TOKEN_EMBEDDINGS_STORE.save(
+        name,
+        {
+            "singular_values": singular_values.cpu().numpy(),
+            **{part: values.float().cpu().numpy() for part, values in found.items()},
+        },
+    )
 
 
 def generate_token_embeddings() -> None:
     for name in tqdm(GRAM_NAMES, desc="token embeddings"):
-        saved(f"token_embedding_{name}", embedding(loaded(f"token_gram_{name}")))
+        saved(name, embedding(loaded(name)))
     generate_token_search()
 
 
 def generate_token_search() -> None:
     for name in GRAM_NAMES:
-        found = load_file(artifact(f"token_embedding_{name}"))
-        save_table(
-            artifact(f"token_search_{name}"),
-            pa.table(
-                {
-                    "object_id": object_ids(),
-                    "queries": tensor_array(found["queries"][:, :SEARCH_RANK]),
-                    "galleries": tensor_array(found["galleries"][:, :SEARCH_RANK]),
-                    "offsets": found["offsets"],
-                }
-            ),
+        found = TOKEN_EMBEDDINGS_STORE.parts(name)
+        TOKEN_SEARCH_STORE.save(
+            name,
+            object_ids(),
+            {
+                "queries": found["queries"][:, :SEARCH_RANK],
+                "galleries": found["galleries"][:, :SEARCH_RANK],
+                "offsets": found["offsets"],
+            },
         )
 
 
-def galleries(role: str) -> np.ndarray:
-    with safe_open(artifact(role), framework="np") as found:
-        return found.get_slice("galleries")[:, :SEARCH_RANK]
+def galleries(name: str) -> np.ndarray:
+    return TOKEN_EMBEDDINGS_STORE.parts(name)["galleries"][:, :SEARCH_RANK]
 
 
 def scaled(block: np.ndarray) -> np.ndarray:
@@ -96,14 +137,9 @@ def scaled(block: np.ndarray) -> np.ndarray:
 
 
 def generate_joint_embedding() -> None:
-    joint = np.concatenate(
-        [scaled(galleries(f"token_embedding_{name}")) for name in GRAM_NAMES], axis=1
-    )
-    save_table(
-        artifact("joint_embedding"),
-        pa.table({"object_id": object_ids(), "embedding": tensor_array(joint)}),
-    )
+    joint = np.concatenate([scaled(galleries(name)) for name in GRAM_NAMES], axis=1)
+    JOINT_EMBEDDING_STORE.save(object_ids(), joint)
 
 
 def joint_embedding() -> np.ndarray:
-    return tensor(source("joint_embedding").to_table().column("embedding"))
+    return JOINT_EMBEDDING_STORE.embedding()

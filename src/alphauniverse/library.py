@@ -10,7 +10,7 @@ from numpy.typing import ArrayLike
 from alphauniverse import config
 from alphauniverse.config import AION_SPECTRUM_GRID, REDSHIFT
 from alphauniverse.encoding.store import object_ids, rows
-from alphauniverse.predictions.store import aion_prediction
+from alphauniverse.predictions.store import AION_PREDICTIONS_STORE
 from alphauniverse.search import pql
 from alphauniverse.text_search.text_search import (
     TextQuery,
@@ -209,7 +209,7 @@ def predict_image(galaxy: GalaxyId, survey: ImageSurvey) -> np.ndarray:
     ValueError
         If the galaxy is unknown.
     """
-    return aion_prediction(f"{survey}_image", [row(galaxy)])[0]
+    return AION_PREDICTIONS_STORE.prediction(f"{survey}_image", [row(galaxy)])[0]
 
 
 def predict_spectrum(galaxy: GalaxyId, survey: SpectrumSurvey) -> Table:
@@ -237,7 +237,9 @@ def predict_spectrum(galaxy: GalaxyId, survey: SpectrumSurvey) -> Table:
     return Table(
         {
             "wavelength": AION_SPECTRUM_GRID * u.AA,
-            "flux": aion_prediction(f"{survey}_spectrum", [row(galaxy)])[0],
+            "flux": AION_PREDICTIONS_STORE.prediction(
+                f"{survey}_spectrum", [row(galaxy)]
+            )[0],
         }
     )
 
@@ -266,7 +268,7 @@ def predict_tabular(galaxy: GalaxyId, survey: TableSurvey) -> Table:
     """
     names = {"ls": LS_TABLE_COLUMNS, "hsc": HSC_TABLE_COLUMNS}.get(survey, ("Z",))
     mode = f"{survey}_table" if survey in ("ls", "hsc") else REDSHIFT
-    values = aion_prediction(mode, [row(galaxy)])[0]
+    values = AION_PREDICTIONS_STORE.prediction(mode, [row(galaxy)])[0]
     return Table(rows=[values.tolist()], names=names)
 
 
