@@ -31,7 +31,7 @@ It also reads one spectroscopic redshift per galaxy: DESI's if unflagged and at 
    :caption: Methods
 
    concepts
-   methods/similarity-search
+   methods/search
    methods/query-maps
    methods/text-search
    glossary
@@ -42,4 +42,3 @@ It also reads one spectroscopic redshift per galaxy: DESI's if unflagged and at 
 
    dev/how-to
    dev/reference
-   dev/benchmarks

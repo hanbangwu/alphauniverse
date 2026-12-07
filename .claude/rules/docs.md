@@ -22,11 +22,10 @@ paths:
   - `docs/methods/`: how each feature works, one page each, without code names.
   - `docs/library/index.rst`: installing the library, its data directory and one example.
   - `docs/library/reference.rst`: the public API, rendered from docstrings.
-  - `docs/dev/benchmarks.rst`: what each benchmark measures, with its figures drawn from its report.
   - `docs/dev/how-to.rst`: the commands.
   - `docs/dev/reference.rst`: the build, which code runs each feature, the artifacts, and the tests and CI.
   - `docs/references.bib`: every paper the docs cite, cited with `:cite:p:` or `:cite:t:`, its title in double braces to keep its case; `docs/references.rst` lists them.
 - `concepts.rst`, `references.rst`, `references.bib`, `figures/`, and the `methods/` pages and glossary entries both repositories have, are separate copies in `alphauniverse` and `alphauniverse-web`: a change to one is made to the other.
 - Facts the code holds (schemas, routes) are rendered from it by Sphinx, not restated.
-- Schematics explain a concept, never the UI's layout. A figure drawn from data is built when the docs build, from a committed report under `docs/benchmarks/`, and names what produced it; it is never a screenshot or a committed image of a plot.
+- Schematics explain a concept, never the UI's layout.
 - A rule goes in the narrowest place it applies: a path-scoped file in `.claude/rules/` when it concerns certain files, `CLAUDE.md` only when it applies to the whole repository.

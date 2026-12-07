@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 210" width="100%" role="img" aria-labelledby="similarity-title" font-family="sans-serif" font-size="12" fill="none" stroke="currentColor">
-  <title id="similarity-title">A selected slot's predicted distribution weights AION's vector for each code into one unit slot vector; the vector is compared with the centroids of its modality's clusters, only the 16 most similar clusters are read, and each galaxy scores its best cosine similarity to any selected slot.</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 210" width="100%" role="img" aria-labelledby="slot-level-search-title" font-family="sans-serif" font-size="12" fill="none" stroke="currentColor">
+  <title id="slot-level-search-title">A selected slot's predicted distribution weights AION's vector for each code into one unit slot vector; the vector is compared with the centroids of its modality's clusters, only the 16 most similar clusters are read, and each galaxy scores its best cosine similarity to any selected slot.</title>
   <defs>
-    <marker id="similarity-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+    <marker id="slot-level-search-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M0 0 L10 5 L0 10 z" fill="currentColor" stroke="none"/>
     </marker>
   </defs>
@@ -20,11 +20,11 @@
     <text x="101" y="150">× AION's vector e_t</text>
     <text x="101" y="164">for each code</text>
   </g>
-  <line x1="160" y1="108" x2="225" y2="108" marker-end="url(#similarity-arrow)"/>
+  <line x1="160" y1="108" x2="225" y2="108" marker-end="url(#slot-level-search-arrow)"/>
   <text x="192" y="100" fill="currentColor" stroke="none" text-anchor="middle" font-size="11">sum, normalize</text>
-  <line x1="245" y1="125" x2="320" y2="85" marker-end="url(#similarity-arrow)"/>
+  <line x1="245" y1="125" x2="320" y2="85" marker-end="url(#slot-level-search-arrow)"/>
   <text x="285" y="150" fill="currentColor" stroke="none" text-anchor="middle" font-size="11">v = Σ p(t) e_t / ‖·‖</text>
-  <line x1="335" y1="108" x2="375" y2="108" marker-end="url(#similarity-arrow)"/>
+  <line x1="335" y1="108" x2="375" y2="108" marker-end="url(#slot-level-search-arrow)"/>
   <g fill="currentColor" fill-opacity="0.3" stroke="none">
     <circle cx="400" cy="70" r="16"/><circle cx="445" cy="62" r="13"/><circle cx="490" cy="80" r="15"/>
   </g>
@@ -35,7 +35,7 @@
     <text x="445" y="108">16 nearest centroids: read</text>
     <text x="445" y="180">the rest: not read</text>
   </g>
-  <line x1="525" y1="80" x2="575" y2="100" marker-end="url(#similarity-arrow)"/>
+  <line x1="525" y1="80" x2="575" y2="100" marker-end="url(#slot-level-search-arrow)"/>
   <g fill="currentColor" stroke="none" text-anchor="middle" font-size="11">
     <text x="630" y="100">each galaxy:</text>
     <text x="630" y="114">best cosine to</text>

@@ -11,7 +11,7 @@ from alphauniverse.search.build.menus import (
     every_galaxy,
     write_menus,
 )
-from alphauniverse.search.slot_search import slot_embeddings
+from alphauniverse.search.slot_level_search import slot_embeddings
 from alphauniverse.search.store import SLOT_INDEX_STORE
 
 

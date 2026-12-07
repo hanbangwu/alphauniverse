@@ -9,7 +9,7 @@ from alphauniverse.library import (
     ImageSurvey,
     Mode,
     SearchByModeResults,
-    SearchByPatchResults,
+    SearchBySlotResults,
     SearchByTextResults,
     SpectrumSurvey,
     TableSurvey,
@@ -19,7 +19,7 @@ from alphauniverse.library import (
     predict_tabular,
     saliency,
     search_by_mode,
-    search_by_patch,
+    search_by_slot,
     search_by_text,
 )
 
@@ -34,7 +34,7 @@ __all__ = [
     "ImageSurvey",
     "Mode",
     "SearchByModeResults",
-    "SearchByPatchResults",
+    "SearchBySlotResults",
     "SearchByTextResults",
     "SpectrumSurvey",
     "TableSurvey",
@@ -44,6 +44,6 @@ __all__ = [
     "predict_tabular",
     "saliency",
     "search_by_mode",
-    "search_by_patch",
+    "search_by_slot",
     "search_by_text",
 ]

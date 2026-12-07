@@ -6,7 +6,6 @@ out the third of galaxies it names, against its opposite description and random
 query directions.
 """
 
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -28,9 +27,8 @@ from alphauniverse.text_search.text_search import (
     query_directions,
     text_vectors,
 )
-from benchmarks.common import environment, memory, redshifts, write_report
+from benchmarks.common import commit, environment, log_run, memory, redshifts
 
-REPORT = Path("docs/benchmarks/text_search_quality.json")
 TOP = TextQuery.model_fields["matches"].default
 RANDOM_DIRECTIONS = 200
 PAIRS = {
@@ -215,4 +213,4 @@ def benchmark_text_search_quality() -> dict[str, Any]:
 
 
 if __name__ == "__main__":
-    write_report(REPORT, benchmark_text_search_quality())
+    log_run("text_search_quality", commit(), benchmark_text_search_quality())

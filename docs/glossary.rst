@@ -4,9 +4,6 @@ Glossary
 .. glossary::
    :sorted:
 
-   classical MDS
-      Classical multidimensional scaling: each galaxy's coordinates :math:`E_g` along the eigenvectors of a double-centered symmetric matrix, scaled by the square roots of their eigenvalues, so that :math:`E_q \cdot E_g` reproduces the matrix when none of its eigenvalues is negative.
-
    code
       One entry in a :term:`codec`'s fixed vocabulary. A :term:`token` is the code of one piece of an observation.
 
@@ -35,7 +32,7 @@ Glossary
       How surely a :term:`held out` galaxy's :term:`view` picks out its galaxy: the fraction of the other held-out galaxies whose predictions for the view's type score below its own galaxy's, averaged over each view type's views and then over the types. Chance is 0.5. See :doc:`dev/reference`.
 
    inverted file index
-      A set of vectors split into clusters, each listed under its centroid, so a search compares a query with the centroids and reads only the clusters of the most similar ones. See :doc:`methods/similarity-search`.
+      A set of vectors split into clusters, each listed under its centroid, so a search compares a query with the centroids and reads only the clusters of the most similar ones. See :doc:`methods/search`.
 
    joint embedding
       One vector per galaxy from its :term:`token embeddings <token embedding>`: each mode's first 256 gallery components, scaled to unit root-mean-square length about their mean, concatenated over the modes: 2,816 values for the 11 blocks.
@@ -52,8 +49,11 @@ Glossary
    prediction
       The probability AION assigns to each :term:`code` at a :term:`slot`, given the galaxy's tokens. See :doc:`concepts`.
 
+   slot-level search
+      Search from selected :term:`slots <slot>` of a galaxy, ranked by the best :term:`cosine similarity` of a galaxy's :term:`slot vectors <slot vector>` to any selected slot's. See :doc:`methods/search`.
+
    slot vector
-      A :term:`slot`'s :term:`prediction` as one unit vector: AION's vectors for each :term:`code` of the slot's kind of token, weighted by the code's probability. See :doc:`methods/similarity-search`.
+      A :term:`slot`'s :term:`prediction` as one unit vector: AION's vectors for each :term:`code` of the slot's kind of token, weighted by the code's probability. See :doc:`methods/search`.
 
    slot
       A position a :term:`token` can occupy: one image cell, one spectral window, one catalog value or the redshift. A galaxy has 1,722.
@@ -77,4 +77,4 @@ Glossary
       Tencent's model that places images, plots and text in one space, so that a picture and a description of it lie close together; text search uses its 9-billion-parameter version, cut to 1,024 dimensions. See :doc:`methods/text-search`.
 
    whole-mode search
-      Search over every slot of each chosen :term:`mode` at once, ranked by the mean of each galaxy's :term:`slot vectors <slot vector>` before normalizing. See :doc:`methods/similarity-search`.
+      Search over every slot of each chosen :term:`mode` at once, ranked by the mean of each galaxy's :term:`slot vectors <slot vector>` before normalizing. See :doc:`methods/search`.

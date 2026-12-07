@@ -15,7 +15,7 @@ from alphauniverse.config import (
     REDSHIFT,
     WEMM_DIM,
 )
-from alphauniverse.search import mode_search, pql, slot_search
+from alphauniverse.search import pql, slot_level_search, whole_mode_search
 from alphauniverse.search.build.slot_index import generate_slot_index
 from alphauniverse.search.build.whole_mode_index import generate_whole_mode_index
 from alphauniverse.text_search.text_search import TextQuery, text_search
@@ -100,10 +100,10 @@ def test_each_prediction_is_the_named_galaxy_s_in_the_documented_shape() -> None
     "call",
     [
         lambda: alphauniverse.predict_image("unknown", "ls"),
-        lambda: alphauniverse.search_by_patch("unknown", ls_table=np.ones(12)),
-        lambda: alphauniverse.search_by_patch(QUERY),
-        lambda: alphauniverse.search_by_patch(QUERY, ls_image=np.zeros((24, 24))),
-        lambda: alphauniverse.search_by_patch(QUERY, ls_image=np.ones(576)),
+        lambda: alphauniverse.search_by_slot("unknown", ls_table=np.ones(12)),
+        lambda: alphauniverse.search_by_slot(QUERY),
+        lambda: alphauniverse.search_by_slot(QUERY, ls_image=np.zeros((24, 24))),
+        lambda: alphauniverse.search_by_slot(QUERY, ls_image=np.ones(576)),
         lambda: alphauniverse.search_by_mode(QUERY, ()),
     ],
 )
@@ -122,9 +122,9 @@ def test_masks_select_the_tokens_they_mark() -> None:
     table = np.zeros(len(alphauniverse.LS_TABLE_COLUMNS), bool)
     table[[1, 5]] = True
 
-    found = alphauniverse.search_by_patch(QUERY, ls_image=image, ls_table=table)
+    found = alphauniverse.search_by_slot(QUERY, ls_image=image, ls_table=table)
 
-    expected = slot_search.search(
+    expected = slot_level_search.search(
         pql.Query(galaxy=0, ls_image=(17, 300), table_values=(2, 6))
     )
     assert found.galaxies == [f"galaxy-{galaxy}" for galaxy in expected.galaxies]
@@ -148,8 +148,8 @@ def test_masks_select_the_tokens_they_mark() -> None:
 
 def test_both_spectroscopic_table_masks_select_the_redshift_token() -> None:
     """The desi_table and sdss_table masks both select AION's one redshift token."""
-    desi = alphauniverse.search_by_patch(QUERY, desi_table=[True])
-    sdss = alphauniverse.search_by_patch(QUERY, sdss_table=[True])
+    desi = alphauniverse.search_by_slot(QUERY, desi_table=[True])
+    sdss = alphauniverse.search_by_slot(QUERY, sdss_table=[True])
 
     assert desi.galaxies == sdss.galaxies
     np.testing.assert_array_equal(desi.scores, sdss.scores)
@@ -162,7 +162,7 @@ def test_a_whole_mode_search_reads_public_names_as_their_modes() -> None:
     """Public modality names search their internal modes, the redshift aliases included."""
     found = alphauniverse.search_by_mode(QUERY, ("ls_table", "sdss_table"))
 
-    expected = mode_search.search(
+    expected = whole_mode_search.search(
         pql.ModeQuery(galaxy=0, modes=frozenset({"ls_table", REDSHIFT}))
     )
     assert found.galaxies == [f"galaxy-{galaxy}" for galaxy in expected.galaxies]

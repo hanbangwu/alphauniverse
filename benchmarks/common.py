@@ -1,21 +1,17 @@
-"""Helpers shared by the benchmarks: timing, query sampling, dataset values and the
-run's environment and memory.
+"""Helpers shared by the benchmarks: query sampling, dataset values, and the
+environment, memory and W&B run of a quality benchmark.
 """
 
-import json
 import os
 import resource
 import subprocess
-import time
-from collections.abc import Callable
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
-import torch
+import wandb
 from aion.modalities import DESISpectrum, LegacySurveyImage
 from threadpoolctl import threadpool_info
 
@@ -26,8 +22,10 @@ from alphauniverse.config import (
     DATASET_REVISION,
     DATASET_SDSS_SUFFIX,
     SPECTRUM_MODES,
-    TOKEN_GRAMS,
     TOKEN_SURVEYS,
+    WANDB_ENTITY,
+    WANDB_MODE,
+    WANDB_PROJECT,
     SpectrumSurvey,
     galaxy_count,
 )
@@ -38,26 +36,7 @@ from alphauniverse.search import pql
 
 AION_SPECTRUM_TOKEN_WIDTH = 32 * AION_SPECTRUM_PIXEL
 IMAGE_TOKENS = 4
-SPECTRUM_TOKENS = 4
 TABLE_VALUES = 4
-COMBINED = {
-    "same_place": tuple(TOKEN_GRAMS),
-    "any_position": tuple(names[-1] for names in TOKEN_GRAMS.values()),
-}
-
-
-def elapsed(call: Callable[[], Any]) -> float:
-    start = time.perf_counter()
-    call()
-    return (time.perf_counter() - start) * 1000
-
-
-def summary(samples: list[float]) -> dict[str, Any]:
-    return {
-        "runs": len(samples),
-        "p50_ms": round(float(np.percentile(samples, 50)), 3),
-        "p95_ms": round(float(np.percentile(samples, 95)), 3),
-    }
 
 
 def queries(count: int, image_token_count: int, matches: int) -> list[pql.Query]:
@@ -75,12 +54,6 @@ def queries(count: int, image_token_count: int, matches: int) -> list[pql.Query]
         )
         for _ in range(count)
     ]
-
-
-def standardized(scores: torch.Tensor) -> torch.Tensor:
-    return (scores - scores.mean(dim=1, keepdim=True)) / scores.std(
-        dim=1, correction=0, keepdim=True
-    )
 
 
 def every_aion_prediction(mode: str) -> np.ndarray:
@@ -175,17 +148,20 @@ def memory() -> dict[str, float]:
     }
 
 
-def git(*arguments: str) -> str:
-    return subprocess.check_output(["git", *arguments], text=True).strip()
+def commit() -> str:
+    return subprocess.check_output(
+        ["git", "describe", "--always", "--dirty"], text=True
+    ).strip()
 
 
-def write_report(path: Path, measured: dict[str, Any]) -> None:
-    report = {
-        "commit": git("describe", "--always", "--dirty"),
-        "revision": DATASET_REVISION,
-        "date": datetime.now(UTC).isoformat(timespec="seconds"),
-        **measured,
-    }
-    path.parent.mkdir(exist_ok=True)
-    path.write_text(json.dumps(report, indent=2) + "\n")
-    print(f"wrote {path}")
+def log_run(name: str, checkout: str, measured: dict[str, Any]) -> None:
+    with wandb.init(
+        entity=WANDB_ENTITY,
+        project=WANDB_PROJECT,
+        job_type=name,
+        tags=["benchmark"],
+        group=DATASET_REVISION,
+        mode=WANDB_MODE,
+        config={"commit": checkout},
+    ) as run:
+        run.summary.update(measured)

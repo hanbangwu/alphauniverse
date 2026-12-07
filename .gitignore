@@ -6,3 +6,4 @@ wandb
 .vscode
 .ipynb_checkpoints
 venv
+/results/

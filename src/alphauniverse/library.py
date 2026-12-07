@@ -11,7 +11,7 @@ from alphauniverse import config
 from alphauniverse.config import AION_SPECTRUM_GRID, REDSHIFT
 from alphauniverse.encoding.store import object_ids, rows
 from alphauniverse.predictions.store import AION_PREDICTIONS_STORE
-from alphauniverse.search import mode_search, pql, slot_search
+from alphauniverse.search import pql, slot_level_search, whole_mode_search
 from alphauniverse.text_search.text_search import (
     TextQuery,
     embed_query,
@@ -94,7 +94,7 @@ TABLE_SPANS = {
 
 
 @dataclass(frozen=True)
-class SearchByPatchResults:
+class SearchBySlotResults:
     """Galaxies matching selected tokens of a query galaxy.
 
     Every field has one entry per galaxy: the query galaxy first, then the
@@ -146,7 +146,7 @@ class SearchByModeResults:
         Score the galaxies are ranked by: the highest cosine similarity, over
         the chosen modalities, between the two galaxies' mean token vectors.
     maps : dict of str to numpy.ndarray
-        As in :class:`SearchByPatchResults`.
+        As in :class:`SearchBySlotResults`.
     predicted : list of list of str
         Modalities each galaxy lacks, matched on AION's prediction.
     """
@@ -350,7 +350,7 @@ def lacking(predicted: list[list[str]], names: Collection[str]) -> list[list[Mod
     ]
 
 
-def search_by_patch(
+def search_by_slot(
     galaxy: GalaxyId,
     *,
     ls_image: ArrayLike | None = None,
@@ -363,7 +363,7 @@ def search_by_patch(
     sdss_table: ArrayLike | None = None,
     observed_only: bool = False,
     matches: int = 32,
-) -> SearchByPatchResults:
+) -> SearchBySlotResults:
     """Find galaxies with a token whose AION prediction is like a selected token's.
 
     Each selection is a boolean mask over one modality's tokens. Every token
@@ -397,7 +397,7 @@ def search_by_patch(
 
     Returns
     -------
-    SearchByPatchResults
+    SearchBySlotResults
 
     Raises
     ------
@@ -415,7 +415,7 @@ def search_by_patch(
         "desi_table": desi_table,
         "sdss_table": sdss_table,
     }
-    found = slot_search.search(
+    found = slot_level_search.search(
         pql.Query(
             **selection(galaxy, masks, ()),
             observed_only=observed_only,
@@ -423,7 +423,7 @@ def search_by_patch(
         )
     )
     names = selected(masks)
-    return SearchByPatchResults(
+    return SearchBySlotResults(
         identified(found.galaxies),
         found.scores,
         public(found.sums, names),
@@ -443,9 +443,9 @@ def search_by_mode(
     """Find galaxies whose AION predictions are like a galaxy's over a whole modality.
 
     Each galaxy has one vector per AION modality: the mean of its tokens'
-    vectors, as :func:`search_by_patch` builds them, unnormalized. Each
+    vectors, as :func:`search_by_slot` builds them, unnormalized. Each
     modality has an inverted file index of these vectors, streamed like
-    :func:`search_by_patch`'s; each catalog value and the redshift is its own
+    :func:`search_by_slot`'s; each catalog value and the redshift is its own
     AION modality. A galaxy scores its best match over the chosen modalities.
 
     Parameters
@@ -470,7 +470,7 @@ def search_by_mode(
     ValueError
         If the galaxy is unknown or ``modes`` is empty.
     """
-    found = mode_search.search(
+    found = whole_mode_search.search(
         pql.ModeQuery(
             galaxy=row(galaxy),
             modes=frozenset(INTERNAL_MODES[name] for name in modes),
@@ -539,9 +539,9 @@ def saliency(
     galaxy : str
         Legacy Survey ``object_id`` of the query galaxy.
     ls_image, hsc_image, desi_spectrum, sdss_spectrum, ls_table, hsc_table, desi_table, sdss_table : array_like of bool, optional
-        The selection, as in :func:`search_by_patch`.
+        The selection, as in :func:`search_by_slot`.
     anywhere : collection of str
-        As in :func:`search_by_patch`, over a fixed sample of 512 galaxies.
+        As in :func:`search_by_slot`, over a fixed sample of 512 galaxies.
 
     Returns
     -------
@@ -552,7 +552,7 @@ def saliency(
     Raises
     ------
     ValueError
-        As :func:`search_by_patch`.
+        As :func:`search_by_slot`.
     """
     masks = {
         "ls_image": ls_image,

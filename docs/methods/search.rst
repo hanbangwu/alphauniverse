@@ -1,7 +1,7 @@
-Similarity search
-=================
+Slot-level and whole-mode search
+================================
 
-You pick a galaxy :math:`q` and a selection: image cells, spectrum windows, catalog values, or any mix. alphaUniverse ranks every other galaxy :math:`g` by how alike AION's prediction at one of its slots is to its prediction at a selected slot of :math:`q`, wherever that slot sits.
+In a :term:`slot-level search` you pick a galaxy :math:`q` and a selection: image cells, spectrum windows, catalog values, or any mix. alphaUniverse ranks every other galaxy :math:`g` by how alike AION's prediction at one of its slots is to its prediction at a selected slot of :math:`q`, wherever that slot sits.
 
 Why predictions, not embeddings
 -------------------------------
@@ -9,7 +9,7 @@ Why predictions, not embeddings
 An embedding records which survey and position its token comes from as well as what it shows, so comparing embeddings partly compares which observations two galaxies have. AION predicts every slot of every galaxy, observed or not, over the same codes, so comparing predictions compares only what AION expects at each slot. A galaxy that lacks a selected observation is ranked on AION's prediction of it, and the match list says so.
 
 .. raw:: html
-   :file: ../figures/similarity-search.svg
+   :file: ../figures/slot-level-search.svg
 
 Slot vectors
 ------------

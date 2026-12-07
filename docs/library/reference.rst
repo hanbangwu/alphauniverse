@@ -4,7 +4,7 @@ Reference
 Search
 ------
 
-.. autofunction:: alphauniverse.search_by_patch
+.. autofunction:: alphauniverse.search_by_slot
 
 .. autofunction:: alphauniverse.search_by_mode
 
@@ -12,7 +12,7 @@ Search
 
 .. autofunction:: alphauniverse.saliency
 
-.. autoclass:: alphauniverse.SearchByPatchResults
+.. autoclass:: alphauniverse.SearchBySlotResults
 
 .. autoclass:: alphauniverse.SearchByModeResults
 

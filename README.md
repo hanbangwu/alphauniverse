@@ -7,7 +7,7 @@
 
 `alphauniverse` is a Python library for searching galaxies of the [COSMOS](https://en.wikipedia.org/wiki/COSMOS_field) field through [AION](https://arxiv.org/abs/2510.17960), [Polymathic](https://polymathic-ai.org/)'s foundation model for astronomy.
 
-- **Similarity search**: pick image regions, wavelengths and catalog values of a galaxy in any of its surveys, or whole surveys, and rank every galaxy by predictive query likelihood over AION's predictions.
+- **Slot-level and whole-mode search**: pick image regions, wavelengths and catalog values of a galaxy in any of its surveys, or whole surveys, and rank every galaxy by predictive query likelihood over AION's predictions.
 - **Text search**: search galaxies in natural language.
 - **Predictions**: read what AION expects a galaxy's image, spectrum and catalog values to be, including in surveys that never observed it.
 

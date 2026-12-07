@@ -2,7 +2,6 @@
 chi-squared, between the codec's decoding of its tokens and the mean prediction.
 """
 
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -25,10 +24,15 @@ from alphauniverse.config import (
 from alphauniverse.dataset.dataset import usable
 from alphauniverse.encoding.store import TOKENS_STORE
 from alphauniverse.predictions.build import aion_predictions, observations
-from benchmarks.common import environment, every_aion_prediction, memory, write_report
+from benchmarks.common import (
+    commit,
+    environment,
+    every_aion_prediction,
+    log_run,
+    memory,
+)
 from benchmarks.predictions import observations as benchmark_observations
 
-REPORT = Path("docs/benchmarks/aion_prediction_quality.json")
 BATCH = 256
 RADII = np.arange(0, MODALITY_INFO["tok_image"]["input_size"] // 2 + 4, 4)
 REST = np.arange(2000, 10600, 100)
@@ -253,4 +257,4 @@ def measure() -> dict[str, Any]:
 
 
 if __name__ == "__main__":
-    write_report(REPORT, measure())
+    log_run("aion_prediction_quality", commit(), measure())

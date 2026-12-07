@@ -11,9 +11,9 @@ from alphauniverse.search.build.menus import (
     every_galaxy,
     write_menus,
 )
-from alphauniverse.search.mode_search import mode_means
-from alphauniverse.search.slot_search import slot_embeddings
+from alphauniverse.search.slot_level_search import slot_embeddings
 from alphauniverse.search.store import WHOLE_MODE_INDEX_STORE
+from alphauniverse.search.whole_mode_search import mode_means
 
 
 def galaxy_means(rows: PredictionRows, mode: str, tables: torch.Tensor) -> torch.Tensor:

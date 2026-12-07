@@ -17,7 +17,7 @@ Data
 
 The library reads its data products from the directory named by ``ALPHAUNIVERSE_DATA_DIR``, ``artifacts`` by default. Download the published ones from the ``hanbangwu/alphauniverse`` dataset repository, or build them with :func:`alphauniverse.build.build`, which needs a GPU.
 
-:func:`alphauniverse.search_by_patch` instead reads its index from that repository over HTTP, at the revision the library pins: the master menu once, then only the clusters each search needs.
+:func:`alphauniverse.search_by_slot` instead reads its index from that repository over HTTP, at the revision the library pins: the master menu once, then only the clusters each search needs.
 
 Galaxies are named by their Legacy Survey ``object_id``.
 
@@ -34,7 +34,7 @@ Find the 10 galaxies with a Legacy Survey cell AION predicts most like one of a 
 
    core = np.zeros(alphauniverse.IMAGE_TOKEN_GRID, bool)
    core[10:14, 10:14] = True
-   found = alphauniverse.search_by_patch("<object_id>", ls_image=core, matches=10)
+   found = alphauniverse.search_by_slot("<object_id>", ls_image=core, matches=10)
    found.galaxies, found.scores
 
 .. toctree::

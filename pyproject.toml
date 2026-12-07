@@ -33,7 +33,7 @@ build = [
     "faiss-cpu>=1.16.1",
     "faiss-gpu>=1.16.1",
     "flash-linear-attention>=0.6.0",
-    "kernels>=0.17.0,<0.18.0",
+    "kernels>=0.19.1",
     "matplotlib>=3.9.0",
     "pyarrow>=19.0.0",
     "scikit-learn>=1.4.2",
@@ -49,14 +49,9 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = ["modal>=1.6.1", "pytest>=9.1.1", "ruff>=0.16.10", "threadpoolctl>=3.7.0"]
-build = ["alphauniverse[build]", "scipy>=1.18.1"]
+build = ["alphauniverse[build]", "asv>=0.6.6", "scipy>=1.18.1"]
 dataset = ["dask[distributed]>=2026.8.0", "lsdb>=0.11.0"]
-docs = [
-    "bokeh>=3.10.0",
-    "furo>=2025.12.19",
-    "sphinx>=9.1.0",
-    "sphinxcontrib-bibtex>=2.7.0",
-]
+docs = ["furo>=2025.12.19", "sphinx>=9.1.0", "sphinxcontrib-bibtex>=2.7.0"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

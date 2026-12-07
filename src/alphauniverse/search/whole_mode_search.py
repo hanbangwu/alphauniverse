@@ -7,7 +7,7 @@ import torch.nn.functional as F
 from alphauniverse.config import AION_MODALITIES, galaxy_count
 from alphauniverse.predictions.store import PREDICTIONS_STORE, row
 from alphauniverse.search import pql
-from alphauniverse.search.slot_search import matched, slot_embeddings, tables
+from alphauniverse.search.slot_level_search import matched, slot_embeddings, tables
 from alphauniverse.search.store import WHOLE_MODE_INDEX_STORE
 
 

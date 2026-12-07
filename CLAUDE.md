@@ -8,9 +8,9 @@ This repository is the `alphauniverse` library. The website is built on it in `a
 | -------------------- | ------------------------------------------------------ |
 | `src/alphauniverse/` | Library: search, predictions and the build of its data |
 | `scripts/`           | Dataset build                                          |
-| `benchmarks/`        | Benchmarks of the library, run locally                 |
+| `benchmarks/`        | Benchmarks                                             |
 | `tests/`             | pytest suite                                           |
-| `docs/`              | Sphinx documentation and benchmark reports             |
+| `docs/`              | Sphinx documentation                                   |
 
 ## Commands
 
@@ -25,17 +25,12 @@ uv run ruff format src benchmarks scripts tests modal_app.py  # format
 ### Benchmarks
 
 ```sh
-uv run --group build python -m benchmarks.search.search_performance            # time similarity search
-uv run --group build python -m benchmarks.search.search_quality                # measure similarity search
-uv run --group build python -m benchmarks.query_maps.query_map_performance     # time query maps
-uv run --group build python -m benchmarks.mode_search.mode_search_performance  # time whole-mode search
-uv run --group build python -m benchmarks.mode_search.token_embedding_quality  # measure token embeddings
-uv run --group build python -m benchmarks.mode_search.retrieval_quality        # measure retrieval from partial data
+ASV_PYTHONPATH=$PWD uv run --group build asv run --set-commit-hash HEAD        # time every speed benchmark into results/
+uv run --group build python -m benchmarks.slot_level_search.slot_level_search_quality  # measure slot-level search
 uv run --group build python -m benchmarks.predictions.aion_prediction_quality  # measure AION predictions against data
-uv run --group build python -m benchmarks.predictions.compression_quality      # measure prediction storage
 uv run --group build python -m benchmarks.text_search.text_search_quality      # measure text search
-uv run --group build python -m benchmarks.text_search.text_search_performance  # time text search
-uv run --group build modal run -m benchmarks.modal_app::<benchmark>            # run one on Modal
+uv run --group build modal run -m benchmarks.modal_app::speed                  # time every speed benchmark on Modal
+uv run --group build modal run -m benchmarks.modal_app::<quality benchmark>    # run one quality benchmark on Modal
 ```
 
 ### Docs

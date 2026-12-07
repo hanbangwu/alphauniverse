@@ -49,32 +49,6 @@ Run the tests and linters
 
 Tests need no Modal, GPU or network.
 
-Run a benchmark
----------------
-
-Each benchmark runs on the machine it starts on, against the artifacts in ``ALPHAUNIVERSE_DATA_DIR``:
-
-.. code-block:: sh
-
-   uv run --group build python -m benchmarks.search.search_performance                     # --runs, default 30
-   uv run --group build python -m benchmarks.search.search_quality                         # --sample, default 1000
-   uv run --group build python -m benchmarks.query_maps.query_map_performance              # --runs, default 30
-   uv run --group build python -m benchmarks.mode_search.mode_search_performance           # --runs, default 30
-   uv run --group build python -m benchmarks.mode_search.token_embedding_quality
-   uv run --group build python -m benchmarks.mode_search.retrieval_quality
-   uv run --group build python -m benchmarks.predictions.aion_prediction_quality
-   uv run --group build python -m benchmarks.predictions.compression_quality               # --sample 1024, --queries 200, --modes every mode
-   uv run --group build python -m benchmarks.text_search.text_search_quality
-   uv run --group build python -m benchmarks.text_search.text_search_performance           # --runs, default 30
-
-or on Modal, against ``/cache/artifacts`` on the volume, with the same options:
-
-.. code-block:: sh
-
-   uv run --group build modal run -m benchmarks.modal_app::search_quality --sample 1000
-
-Each writes its report to ``docs/benchmarks/<script>.json``.
-
 Build this documentation
 ------------------------
 
@@ -82,4 +56,4 @@ Build this documentation
 
    uv run --group docs make -C docs html
 
-The site is written to ``docs/_build/html``. Any warning fails the build, as it does in CI. The benchmark pages read the reports relative to ``docs/``, so build from the Makefile.
+The site is written to ``docs/_build/html``. Any warning fails the build, as it does in CI.

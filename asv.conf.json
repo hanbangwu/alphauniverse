@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "project": "alphauniverse",
+  "repo": ".",
+  "branches": ["main"],
+  "environment_type": "existing",
+  "default_benchmark_timeout": 1800
+}

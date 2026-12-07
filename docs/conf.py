@@ -14,7 +14,6 @@ from sphinxcontrib.bibtex.style.referencing import BracketStyle
 from sphinxcontrib.bibtex.style.referencing.author_year import AuthorYearReferenceStyle
 
 sys.path.insert(0, Path(__file__).parents[1].resolve().as_posix())
-sys.path.insert(0, Path(__file__).parent.resolve().as_posix())
 
 # -- Project information -----------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
@@ -29,7 +28,6 @@ author = "Hanbang Wu, Biprateep Dey, Nolan Koblischke, Joshua Speagle"
 extensions = [
     "sphinx.ext.autodoc",
     "sphinx.ext.napoleon",
-    "bokeh.sphinxext.bokeh_plot",
     "sphinxcontrib.bibtex",
 ]
 autodoc_mock_imports = ["sklearn", "torchvision"]
