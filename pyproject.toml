@@ -11,36 +11,35 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
-    "annotated-types>=0.4.0",
+    "annotated-types>=0.6.0",
     "astropy>=6.1.0",
-    "datasets>=4.0.0",
-    "fsspec>=2024.6.0",
-    "huggingface-hub>=0.24.7",
-    "numpy>=2.0.0",
-    "pillow>=10.0.0",
-    "polymathic-aion[torch]>=0.0.2",
-    "pyarrow>=16.0.0",
-    "pydantic>=2.7.4",
-    "safetensors>=0.8.0",
+    "datasets>=2.16.0",
+    "fsspec>=2023.10.0",
+    "huggingface-hub>=0.25.0",
+    "numpy>=2.2.0",
+    "pillow>=10.1.0",
+    "polymathic-aion[torch]>=0.0.1",
+    "pyarrow>=26.0.0",
+    "pydantic>=2.5.0",
+    "safetensors>=0.4.0",
     "tokenizers>=0.15.2",
-    "torch>=2.7.0",
+    "torch>=2.5.0",
 ]
 
 [project.optional-dependencies]
-text = ["qwen-vl-utils>=0.0.14", "sentence-transformers[image]>=6.0.0"]
+text = ["qwen-vl-utils>=0.0.13", "sentence-transformers[image]>=6.0.0"]
 build = [
     "alphauniverse[text]",
-    "faiss-cpu>=1.16.1",
-    "faiss-gpu>=1.16.1",
-    "flash-linear-attention>=0.6.0",
-    "kernels>=0.19.1",
-    "matplotlib>=3.9.0",
-    "pyarrow>=19.0.0",
-    "scikit-learn>=1.4.2",
+    "faiss-cpu>=1.14.3",
+    "faiss-gpu>=1.14.3",
+    "flash-linear-attention>=0.2.2",
+    "matplotlib>=3.10.0",
+    "scikit-learn>=1.6.0",
     "torch>=2.9.0",
     "torchvision>=0.24.0",
-    "tqdm>=4.66.0",
-    "wandb>=0.16.0",
+    "tqdm>=4.66.2",
+    "transformers[kernels]>=5.4.0",
+    "wandb>=0.17.2",
 ]
 
 [build-system]
@@ -48,10 +47,10 @@ requires = ["uv_build>=0.13.8,<0.14.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
-dev = ["modal>=1.6.1", "pytest>=9.1.1", "ruff>=0.16.10", "threadpoolctl>=3.7.0"]
-build = ["alphauniverse[build]", "asv>=0.6.6", "scipy>=1.18.1"]
-dataset = ["dask[distributed]>=2026.8.0", "lsdb>=0.11.0"]
-docs = ["furo>=2025.12.19", "sphinx>=9.1.0", "sphinxcontrib-bibtex>=2.7.0"]
+dev = ["modal>=1.2.0", "pytest>=7.4.3", "ruff>=0.15.0", "threadpoolctl>=3.3.0"]
+build = ["alphauniverse[build]", "asv>=0.6.5", "scipy>=1.15.0"]
+dataset = ["dask[distributed]>=2025.3.0", "lsdb>=0.6.6"]
+docs = ["furo>=2024.1.29", "sphinx>=7.3.2", "sphinxcontrib-bibtex>=2.6.2"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

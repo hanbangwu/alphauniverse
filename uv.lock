@@ -226,15 +226,14 @@ build = [
     { name = "faiss-cpu" },
     { name = "faiss-gpu" },
     { name = "flash-linear-attention" },
-    { name = "kernels" },
     { name = "matplotlib" },
-    { name = "pyarrow" },
     { name = "qwen-vl-utils" },
     { name = "scikit-learn" },
     { name = "sentence-transformers", extra = ["image"] },
     { name = "torch" },
     { name = "torchvision" },
     { name = "tqdm" },
+    { name = "transformers", extra = ["kernels"] },
     { name = "wandb" },
 ]
 text = [
@@ -268,55 +267,54 @@ docs = [
 [package.metadata]
 requires-dist = [
     { name = "alphauniverse", extras = ["text"], marker = "extra == 'build'" },
-    { name = "annotated-types", specifier = ">=0.4.0" },
+    { name = "annotated-types", specifier = ">=0.6.0" },
     { name = "astropy", specifier = ">=6.1.0" },
-    { name = "datasets", specifier = ">=4.0.0" },
-    { name = "faiss-cpu", marker = "extra == 'build'", specifier = ">=1.16.1" },
-    { name = "faiss-gpu", marker = "extra == 'build'", specifier = ">=1.16.1" },
-    { name = "flash-linear-attention", marker = "extra == 'build'", specifier = ">=0.6.0" },
-    { name = "fsspec", specifier = ">=2024.6.0" },
-    { name = "huggingface-hub", specifier = ">=0.24.7" },
-    { name = "kernels", marker = "extra == 'build'", specifier = ">=0.19.1" },
-    { name = "matplotlib", marker = "extra == 'build'", specifier = ">=3.9.0" },
-    { name = "numpy", specifier = ">=2.0.0" },
-    { name = "pillow", specifier = ">=10.0.0" },
-    { name = "polymathic-aion", extras = ["torch"], specifier = ">=0.0.2" },
-    { name = "pyarrow", specifier = ">=16.0.0" },
-    { name = "pyarrow", marker = "extra == 'build'", specifier = ">=19.0.0" },
-    { name = "pydantic", specifier = ">=2.7.4" },
-    { name = "qwen-vl-utils", marker = "extra == 'text'", specifier = ">=0.0.14" },
-    { name = "safetensors", specifier = ">=0.8.0" },
-    { name = "scikit-learn", marker = "extra == 'build'", specifier = ">=1.4.2" },
+    { name = "datasets", specifier = ">=2.16.0" },
+    { name = "faiss-cpu", marker = "extra == 'build'", specifier = ">=1.14.3" },
+    { name = "faiss-gpu", marker = "extra == 'build'", specifier = ">=1.14.3" },
+    { name = "flash-linear-attention", marker = "extra == 'build'", specifier = ">=0.2.2" },
+    { name = "fsspec", specifier = ">=2023.10.0" },
+    { name = "huggingface-hub", specifier = ">=0.25.0" },
+    { name = "matplotlib", marker = "extra == 'build'", specifier = ">=3.10.0" },
+    { name = "numpy", specifier = ">=2.2.0" },
+    { name = "pillow", specifier = ">=10.1.0" },
+    { name = "polymathic-aion", extras = ["torch"], specifier = ">=0.0.1" },
+    { name = "pyarrow", specifier = ">=26.0.0" },
+    { name = "pydantic", specifier = ">=2.5.0" },
+    { name = "qwen-vl-utils", marker = "extra == 'text'", specifier = ">=0.0.13" },
+    { name = "safetensors", specifier = ">=0.4.0" },
+    { name = "scikit-learn", marker = "extra == 'build'", specifier = ">=1.6.0" },
     { name = "sentence-transformers", extras = ["image"], marker = "extra == 'text'", specifier = ">=6.0.0" },
     { name = "tokenizers", specifier = ">=0.15.2" },
-    { name = "torch", specifier = ">=2.7.0" },
+    { name = "torch", specifier = ">=2.5.0" },
     { name = "torch", marker = "extra == 'build'", specifier = ">=2.9.0" },
     { name = "torchvision", marker = "extra == 'build'", specifier = ">=0.24.0" },
-    { name = "tqdm", marker = "extra == 'build'", specifier = ">=4.66.0" },
-    { name = "wandb", marker = "extra == 'build'", specifier = ">=0.16.0" },
+    { name = "tqdm", marker = "extra == 'build'", specifier = ">=4.66.2" },
+    { name = "transformers", extras = ["kernels"], marker = "extra == 'build'", specifier = ">=5.4.0" },
+    { name = "wandb", marker = "extra == 'build'", specifier = ">=0.17.2" },
 ]
 provides-extras = ["text", "build"]
 
 [package.metadata.requires-dev]
 build = [
     { name = "alphauniverse", extras = ["build"] },
-    { name = "asv", specifier = ">=0.6.6" },
-    { name = "scipy", specifier = ">=1.18.1" },
+    { name = "asv", specifier = ">=0.6.5" },
+    { name = "scipy", specifier = ">=1.15.0" },
 ]
 dataset = [
-    { name = "dask", extras = ["distributed"], specifier = ">=2026.8.0" },
-    { name = "lsdb", specifier = ">=0.11.0" },
+    { name = "dask", extras = ["distributed"], specifier = ">=2025.3.0" },
+    { name = "lsdb", specifier = ">=0.6.6" },
 ]
 dev = [
-    { name = "modal", specifier = ">=1.6.1" },
-    { name = "pytest", specifier = ">=9.1.1" },
-    { name = "ruff", specifier = ">=0.16.10" },
-    { name = "threadpoolctl", specifier = ">=3.7.0" },
+    { name = "modal", specifier = ">=1.2.0" },
+    { name = "pytest", specifier = ">=7.4.3" },
+    { name = "ruff", specifier = ">=0.15.0" },
+    { name = "threadpoolctl", specifier = ">=3.3.0" },
 ]
 docs = [
-    { name = "furo", specifier = ">=2025.12.19" },
-    { name = "sphinx", specifier = ">=9.1.0" },
-    { name = "sphinxcontrib-bibtex", specifier = ">=2.7.0" },
+    { name = "furo", specifier = ">=2024.1.29" },
+    { name = "sphinx", specifier = ">=7.3.2" },
+    { name = "sphinxcontrib-bibtex", specifier = ">=2.6.2" },
 ]
 
 [[package]]
@@ -2779,11 +2777,11 @@ wheels = [
 
 [[package]]
 name = "nvidia-nvjitlink"
-version = "13.5.37"
+version = "13.5.79"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cc/1f/2321702b8d60b4b4dd18b957f61612dbac9cb1c07e940cf6582106b7c8b8/nvidia_nvjitlink-13.5.37-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl", hash = "sha256:280d7cb9649704145f074b8dbde500de04ce02d0872e066e20a83c17bcaa93eb", size = 46642491, upload-time = "2026-11-04T23:33:31.696Z" },
-    { url = "https://files.pythonhosted.org/packages/24/15/dd228f798cd01d7aeaf19d872b2b20f9aeafc1a7d8b6bfaa878b30b8d6f7/nvidia_nvjitlink-13.5.37-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:893f6f9a55b2720ed94913b5ba3332e972da8c78dfa2863d0244403dbd528ffc", size = 45253761, upload-time = "2026-11-04T23:33:22.854Z" },
+    { url = "https://files.pythonhosted.org/packages/b6/09/fe593f429d7ebd80c48f62c2f15b8d73020dff8323e7894aa6daec09653a/nvidia_nvjitlink-13.5.79-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl", hash = "sha256:a5921ccc7a3b110952e60bfac6b4886d296f526d51c07beeef7e51113651dcf0", size = 47296552, upload-time = "2026-12-07T17:12:23.274Z" },
+    { url = "https://files.pythonhosted.org/packages/69/57/9be4751dc799ad3ef9a21b8da87a6885b309941b3e87e84123688b546efb/nvidia_nvjitlink-13.5.79-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:65e301e7ebdad11a93179582067b56fda847f6c180471d2078817ecd6c7fbfe9", size = 46357649, upload-time = "2026-12-07T17:12:14.046Z" },
 ]
 
 [[package]]
@@ -4451,6 +4449,9 @@ wheels = [
 ]
 
 [package.optional-dependencies]
+kernels = [
+    { name = "kernels" },
+]
 vision = [
     { name = "pillow" },
     { name = "torchvision" },
