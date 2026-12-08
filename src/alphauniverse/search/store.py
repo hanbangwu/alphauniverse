@@ -77,7 +77,9 @@ class IndexFiles:
             return load(stored.read())
 
     def menus(self, modality: str, clusters: Sequence[int]) -> pa.Table:
-        with fsspec.open(f"{self.root}/{self.name}_menus_{modality}.arrow") as stored:
+        with fsspec.open(
+            f"{self.root}/{self.name}_menus_{modality}.arrow", cache_type="none"
+        ) as stored:
             reader = pa.ipc.open_file(stored)
             return pa.Table.from_batches(
                 [reader.get_batch(cluster) for cluster in clusters], self.schema

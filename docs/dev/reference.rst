@@ -100,7 +100,7 @@ Artifacts
    :no-index:
    :no-value:
 
-Unlike the other artifacts, the library reads these four from the ``hanbangwu/alphauniverse`` dataset at ``config.INDEX_REVISION`` through ``fsspec``, never from ``BUILD_DIR``, and reads only the record batches of the clusters a search probes.
+Unlike the other artifacts, the library reads these four from the ``hanbangwu/alphauniverse`` dataset at ``config.INDEX_REVISION`` through ``fsspec``, never from ``BUILD_DIR``, and reads only the record batches of the clusters a search probes, without fsspec's readahead cache, which would fetch 5 MiB past each batch.
 
 Tests and CI
 ------------
