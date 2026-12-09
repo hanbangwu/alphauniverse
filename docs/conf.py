@@ -30,7 +30,7 @@ extensions = [
     "sphinx.ext.napoleon",
     "sphinxcontrib.bibtex",
 ]
-autodoc_mock_imports = ["sklearn", "torchvision"]
+autodoc_mock_imports = ["faiss", "sklearn", "torchvision"]
 
 round_brackets = partial(BracketStyle, left="(", right=")")
 
