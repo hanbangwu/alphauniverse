@@ -20,14 +20,21 @@ from alphauniverse.config import (
     device,
     galaxy_count,
 )
-from alphauniverse.dataset.dataset import dataset
+from alphauniverse.data import data
 from alphauniverse.text_search.text_search import (
     TextQuery,
     embed_queries,
     query_directions,
     text_vectors,
 )
-from benchmarks.common import commit, environment, log_run, memory, redshifts
+from benchmarks.common import (
+    commit,
+    environment,
+    log_run,
+    memory,
+    redshifts,
+    source,
+)
 
 TOP = TextQuery.model_fields["matches"].default
 RANDOM_DIRECTIONS = 200
@@ -127,7 +134,7 @@ SIDES = ("high", "low")
 
 
 def ls_values(name: str) -> np.ndarray:
-    column = dataset().data.column(f"{name}{DATASET_LS_SUFFIX}")
+    column = source().data.column(f"{name}{DATASET_LS_SUFFIX}")
     return column.fill_null(np.nan).to_numpy().astype(np.float64)
 
 
@@ -186,7 +193,7 @@ def pair(
 
 
 def benchmark_text_search_quality() -> dict[str, Any]:
-    stored = text_vectors()
+    stored = text_vectors(data().text_vectors)
     texts = [text for both in PAIRS.values() for side in both for text in side]
     directions = query_directions(embed_queries(texts), stored.query_mean)
     scores = dict(zip(texts, (directions @ stored.vectors.T).numpy(), strict=True))

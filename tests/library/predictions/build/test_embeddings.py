@@ -1,25 +1,26 @@
 import numpy as np
 import pytest
 
+from alphauniverse.build import Build
 from alphauniverse.config import GRAM_NAMES, SEARCH_RANK
 from alphauniverse.predictions.build import embeddings
-from tests.products import GALAXIES, Fakes, write_tokens
+from tests.products import GALAXIES, write_tokens
 
 RANK = 3
 
 
 def test_each_stored_embedding_is_the_best_rank_approximation_of_its_centered_gram(
-    products: Fakes, monkeypatch: pytest.MonkeyPatch
+    products: Build, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Stored token embeddings are the best rank-k factorization of the centered gram, and the search tables copy them."""
     monkeypatch.setattr(embeddings, "TOKEN_EMBEDDING_RANK", RANK)
-    write_tokens()
+    write_tokens(products.tokens)
     rng = np.random.default_rng(0)
     grams = {name: rng.standard_normal((GALAXIES, GALAXIES)) for name in GRAM_NAMES}
     for name, gram in grams.items():
         products.grams.save(name, gram.astype(np.float32))
 
-    embeddings.generate_token_embeddings()
+    embeddings.generate_token_embeddings(products)
 
     for name, gram in grams.items():
         gram = gram.astype(np.float32).astype(np.float64)
@@ -40,10 +41,10 @@ def test_each_stored_embedding_is_the_best_rank_approximation_of_its_centered_gr
 
 
 def test_each_joint_embedding_block_is_its_centered_search_galleries_at_unit_mean_square_norm(
-    products: Fakes,
+    products: Build,
 ) -> None:
     """Each joint embedding block is its centered search galleries scaled to unit mean squared norm."""
-    write_tokens()
+    write_tokens(products.tokens)
     rng = np.random.default_rng(3)
     blocks = {
         name: (index + 1)
@@ -53,7 +54,7 @@ def test_each_joint_embedding_block_is_its_centered_search_galleries_at_unit_mea
     for name, block in blocks.items():
         products.token_embeddings.save(name, {"galleries": block})
 
-    embeddings.generate_joint_embedding()
+    embeddings.generate_joint_embedding(products)
 
     joint = np.split(embeddings.joint_embedding(), len(GRAM_NAMES), axis=1)
     for found, block in zip(joint, blocks.values(), strict=True):

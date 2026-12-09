@@ -18,10 +18,10 @@ QUERIES = 30
 
 def timeraw_load() -> tuple[str, str]:
     return (
-        "slot_level_search.master_menu(SLOT_INDEX_STORE)",
+        "slot_level_search.master_menu(data().slot_index)",
         (
-            "from alphauniverse.search import slot_level_search\n"
-            "from alphauniverse.search.store import SLOT_INDEX_STORE"
+            "from alphauniverse.data import data\n"
+            "from alphauniverse.search import slot_level_search"
         ),
     )
 

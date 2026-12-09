@@ -4,6 +4,7 @@ import numpy as np
 import pyarrow as pa
 import pytest
 
+from alphauniverse.build import Build
 from alphauniverse.config import AION_MODALITIES, tensor
 from alphauniverse.encoding.store import observed
 from alphauniverse.search import pql, slot_level_search, whole_mode_search
@@ -11,7 +12,6 @@ from alphauniverse.search.build.slot_index import generate_slot_index
 from alphauniverse.search.build.whole_mode_index import generate_whole_mode_index
 from tests.products import (
     GALAXIES,
-    Fakes,
     fakes,
     using,
     write_predictions,
@@ -23,16 +23,16 @@ MODES = frozenset({"ls_image", "desi_spectrum", "hsc_table"})
 
 
 @pytest.fixture(scope="module")
-def index(random_weights: None) -> Iterator[Fakes]:
+def index(random_weights: None) -> Iterator[Build]:
     with using(fakes()) as products:
-        write_tokens()
-        write_predictions(GALAXIES)
-        generate_slot_index()
-        generate_whole_mode_index()
+        write_tokens(products.tokens)
+        write_predictions(products.predictions, GALAXIES)
+        generate_slot_index(products)
+        generate_whole_mode_index(products)
         yield products
 
 
-def exhaustive(index: Fakes, modes: frozenset[str]) -> np.ndarray:
+def exhaustive(index: Build, modes: frozenset[str]) -> np.ndarray:
     best = np.full(GALAXIES, -np.inf)
     for mode in modes:
         for modality in AION_MODALITIES[mode]:
@@ -52,7 +52,7 @@ def every_cluster(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.usefixtures("every_cluster")
 def test_probing_every_cluster_scores_each_galaxy_by_its_best_modality(
-    index: Fakes,
+    index: Build,
 ) -> None:
     """With every cluster probed, a galaxy's score is the highest cosine similarity of its mean vectors to the query's over the chosen modes' AION modalities, and galaxies rank by it."""
     expected = exhaustive(index, MODES)
@@ -68,7 +68,7 @@ def test_probing_every_cluster_scores_each_galaxy_by_its_best_modality(
 
 
 @pytest.mark.usefixtures("every_cluster")
-def test_observed_only_drops_galaxies_lacking_a_chosen_survey(index: Fakes) -> None:
+def test_observed_only_drops_galaxies_lacking_a_chosen_survey(index: Build) -> None:
     """Asked for observed galaxies only, the matches all have every chosen survey."""
     found = whole_mode_search.search(
         pql.ModeQuery(
@@ -77,4 +77,4 @@ def test_observed_only_drops_galaxies_lacking_a_chosen_survey(index: Fakes) -> N
     )
 
     assert len(found.galaxies) > 1
-    assert observed("desi")[found.galaxies[1:]].all()
+    assert observed(index.tokens, "desi")[found.galaxies[1:]].all()

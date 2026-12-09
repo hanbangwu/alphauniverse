@@ -19,7 +19,7 @@ paths:
   | `src/alphauniverse/search/{pql,slot_level_search,whole_mode_search,store}.py`, `src/alphauniverse/search/build/*.py`                          | `methods/search.rst`, `methods/query-maps.rst`, `dev/reference.rst` |
   | `src/alphauniverse/text_search/text_search.py`                                                                                    | `methods/text-search.rst`, `dev/reference.rst`                                 |
   | `src/alphauniverse/text_search/build/{text_views,text_regression}.py`                                                             | `dev/reference.rst`, `glossary.rst`                                            |
-  | `src/alphauniverse/dataset/dataset.py`, `scripts/alphauniverse_cosmos.py`                                                         | `index.rst`                                                                    |
+  | `src/alphauniverse/source.py`, `scripts/alphauniverse_cosmos.py`                                                         | `index.rst`                                                                    |
   | `modal_app.py`                                                                                                                    | `dev/reference.rst`, `dev/how-to.rst`                                          |
   | `tests/**`, `.github/workflows/**`                                                                                                | `dev/reference.rst`, `dev/how-to.rst`                                          |
 

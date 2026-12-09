@@ -9,7 +9,6 @@ import pyarrow as pa
 from aion.fourm.modality_info import MODALITY_INFO
 from aion.modalities import DESISpectrum, LegacySurveyImage
 from numpy.typing import ArrayLike
-from safetensors.numpy import load_file
 
 from alphauniverse.config import (
     KEPT,
@@ -21,7 +20,7 @@ from alphauniverse.config import (
     TABLE_MODES,
     TOP_CODES,
     FragmentWriter,
-    artifact,
+    load_arrays,
     save_arrays,
     stored_table,
     table_writer,
@@ -188,13 +187,16 @@ class BatchWriter:
 
 
 class PredictionFiles:
+    def __init__(self, root: str) -> None:
+        self.root = root
+
     @cached_property
     def dataset(self) -> lance.LanceDataset:
-        return stored_table("probabilities")
+        return stored_table(self.root, "probabilities")
 
     @cached_property
     def bases(self) -> dict[str, np.ndarray]:
-        return load_file(artifact("probability_basis"))
+        return load_arrays(self.root, "probability_basis")
 
     def count(self) -> int:
         return self.dataset.count_rows()
@@ -211,11 +213,12 @@ class PredictionFiles:
 
     @contextmanager
     def writer(self) -> Iterator[RecordWriter]:
-        with table_writer("probabilities", PREDICTIONS) as writer:
+        with table_writer(self.root, "probabilities", PREDICTIONS) as writer:
             yield BatchWriter(writer)
 
     def save_basis(self, fitted: dict[str, tuple[np.ndarray, np.ndarray]]) -> None:
         save_arrays(
+            self.root,
             "probability_basis",
             {
                 f"{survey}_{name}": value
@@ -242,8 +245,8 @@ class AionPredictions(Protocol):
 
 
 class ModeWriters:
-    def __init__(self, stack: ExitStack) -> None:
-        self.stack, self.writers = stack, {}
+    def __init__(self, root: str, stack: ExitStack) -> None:
+        self.root, self.stack, self.writers = root, stack, {}
 
     def write(self, object_ids: pa.Array, found: dict[str, np.ndarray]) -> None:
         for mode, values in found.items():
@@ -255,15 +258,20 @@ class ModeWriters:
             )
             if mode not in self.writers:
                 self.writers[mode] = self.stack.enter_context(
-                    table_writer(f"aion_prediction_{mode}", batch.schema)
+                    table_writer(self.root, f"aion_prediction_{mode}", batch.schema)
                 )
             self.writers[mode].write_batch(batch)
 
 
 class AionPredictionFiles:
+    def __init__(self, root: str) -> None:
+        self.root = root
+
     @cached_property
     def datasets(self) -> dict[str, lance.LanceDataset]:
-        return {mode: stored_table(f"aion_prediction_{mode}") for mode in MODES}
+        return {
+            mode: stored_table(self.root, f"aion_prediction_{mode}") for mode in MODES
+        }
 
     def prediction(self, mode: str, galaxies: ArrayLike) -> np.ndarray:
         found = self.datasets[mode].take(np.asarray(galaxies), columns=["prediction"])
@@ -272,23 +280,19 @@ class AionPredictionFiles:
     @contextmanager
     def writer(self) -> Iterator[AionPredictionWriter]:
         with ExitStack() as stack:
-            yield ModeWriters(stack)
+            yield ModeWriters(self.root, stack)
 
 
-PREDICTIONS_STORE: Predictions = PredictionFiles()
-AION_PREDICTIONS_STORE: AionPredictions = AionPredictionFiles()
-
-
-def row(galaxy: int) -> PredictionRows:
-    return PREDICTIONS_STORE.take([galaxy])
+Basis = dict[str, tuple[np.ndarray, np.ndarray, np.float32, np.ndarray]]
 
 
 @cache
-def basis() -> dict[str, tuple[np.ndarray, np.ndarray, np.float32, np.ndarray]]:
+def fitted_basis(predictions: Predictions) -> Basis:
+    """Each spectrum survey's basis, its mean's square and its projected mean."""
     fitted = {}
     for survey in SPECTRUM_MODES.values():
         mean, directions = (
-            part.astype(np.float32) for part in PREDICTIONS_STORE.basis(survey)
+            part.astype(np.float32) for part in predictions.basis(survey)
         )
         fitted[survey] = (mean, directions, mean @ mean, directions @ mean)
     return fitted
@@ -341,8 +345,8 @@ def spectrum_token_coefficients(
     return offsets[..., None] + quantized * steps[..., None]
 
 
-def distributions(mode: str, form: np.ndarray) -> np.ndarray:
+def distributions(mode: str, form: np.ndarray, basis: Basis) -> np.ndarray:
     if mode in SPECTRUM_MODES:
-        mean, directions, _, _ = basis()[SPECTRUM_MODES[mode]]
+        mean, directions, _, _ = basis[SPECTRUM_MODES[mode]]
         return mean + form @ directions
     return form

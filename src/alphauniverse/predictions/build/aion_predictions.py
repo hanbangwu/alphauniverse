@@ -1,4 +1,5 @@
 from functools import cache
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
@@ -28,6 +29,10 @@ from alphauniverse.config import (
 )
 from alphauniverse.encoding.build import encode
 from alphauniverse.predictions import store as predictions
+from alphauniverse.predictions.store import fitted_basis
+
+if TYPE_CHECKING:
+    from alphauniverse.build import Build
 
 DECODED_BANDS = (*LS_BANDS, *HSC_BANDS)
 MODALITIES = {
@@ -70,12 +75,15 @@ def image_latents(
 
 
 def spectrum_latents(
-    rows: predictions.PredictionRows, survey: str, vectors: torch.Tensor
+    rows: predictions.PredictionRows,
+    survey: str,
+    vectors: torch.Tensor,
+    basis: predictions.Basis,
 ) -> torch.Tensor:
     mean, directions, coefficients = (
         torch.from_numpy(part).to(device())
         for part in (
-            *predictions.basis()[survey][:2],
+            *basis[survey][:2],
             predictions.spectrum_token_coefficients(rows, survey, slice(None)),
         )
     )
@@ -111,10 +119,16 @@ def image_aion_predictions(
 
 
 def spectrum_aion_predictions(
-    codec: Codec, rows: predictions.PredictionRows, survey: str
+    codec: Codec,
+    rows: predictions.PredictionRows,
+    survey: str,
+    basis: predictions.Basis,
 ) -> np.ndarray:
     latents = spectrum_latents(
-        rows, survey, codebook(codec, MODALITY_INFO["tok_spectrum_desi"]["vocab_size"])
+        rows,
+        survey,
+        codebook(codec, MODALITY_INFO["tok_spectrum_desi"]["vocab_size"]),
+        basis,
     )
     return decoded_spectra(codec, latents.transpose(1, 2))
 
@@ -174,7 +188,10 @@ def sampled_image_codes(
 
 @torch.inference_mode()
 def sampled(
-    rows: predictions.PredictionRows, mode: str, rng: np.random.Generator
+    rows: predictions.PredictionRows,
+    mode: str,
+    rng: np.random.Generator,
+    basis: predictions.Basis,
 ) -> np.ndarray:
     if mode in TABLE_MODES:
         probabilities = rows.table_values(mode)
@@ -186,7 +203,7 @@ def sampled(
         return decoded_images(codec, codec.quantizer.decode(codes), IMAGE_MODES[mode])
     survey = SPECTRUM_MODES[mode]
     coefficients = predictions.spectrum_token_coefficients(rows, survey, slice(None))
-    weights = torch.from_numpy(predictions.distributions(mode, coefficients)).to(
+    weights = torch.from_numpy(predictions.distributions(mode, coefficients, basis)).to(
         device()
     )
     return decoded_spectra(
@@ -194,14 +211,16 @@ def sampled(
     )
 
 
-def aion_predictions(rows: predictions.PredictionRows) -> dict[str, np.ndarray]:
+def aion_predictions(
+    rows: predictions.PredictionRows, basis: predictions.Basis
+) -> dict[str, np.ndarray]:
     return {
         **{
             mode: image_aion_predictions(decoder(mode), rows, survey)
             for mode, survey in IMAGE_MODES.items()
         },
         **{
-            mode: spectrum_aion_predictions(decoder(mode), rows, survey)
+            mode: spectrum_aion_predictions(decoder(mode), rows, survey, basis)
             for mode, survey in SPECTRUM_MODES.items()
         },
         **{
@@ -211,10 +230,11 @@ def aion_predictions(rows: predictions.PredictionRows) -> dict[str, np.ndarray]:
     }
 
 
-def generate_aion_predictions() -> None:
+def generate_aion_predictions(build: "Build") -> None:
     torch.backends.cudnn.conv.fp32_precision = "ieee"
-    with predictions.AION_PREDICTIONS_STORE.writer() as writer:
-        for rows in tqdm(
-            predictions.PREDICTIONS_STORE.batches(), desc="aion_predictions"
-        ):
-            writer.write(rows.object_ids(), aion_predictions(rows))
+    with build.aion_predictions.writer() as writer:
+        for rows in tqdm(build.predictions.batches(), desc="aion_predictions"):
+            writer.write(
+                rows.object_ids(),
+                aion_predictions(rows, fitted_basis(build.predictions)),
+            )

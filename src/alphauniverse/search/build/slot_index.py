@@ -1,27 +1,30 @@
 from functools import partial
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
 import torch.nn.functional as F
 
 from alphauniverse.config import AION_EMBEDDING_DIM, AION_MODALITIES, WIDTHS, device
-from alphauniverse.predictions.store import PredictionRows
+from alphauniverse.predictions.store import Basis, PredictionRows, fitted_basis
 from alphauniverse.search.build.menus import (
     embedding_tables,
     every_galaxy,
     write_menus,
 )
 from alphauniverse.search.slot_level_search import slot_embeddings
-from alphauniverse.search.store import SLOT_INDEX_STORE
+
+if TYPE_CHECKING:
+    from alphauniverse.build import Build
 
 
 def unit_embeddings(
-    rows: PredictionRows, mode: str, tables: torch.Tensor
+    rows: PredictionRows, mode: str, tables: torch.Tensor, basis: Basis
 ) -> torch.Tensor:
-    return F.normalize(slot_embeddings(rows, mode, tables), dim=-1)
+    return F.normalize(slot_embeddings(rows, mode, tables, basis), dim=-1)
 
 
-def generate_slot_index() -> None:
+def generate_slot_index(build: "Build") -> None:
     """Build an inverted file index of every galaxy's slots for each AION modality.
 
     A slot's vector is AION's token embedding table weighted by the slot's
@@ -34,7 +37,13 @@ def generate_slot_index() -> None:
         tables = embedding_tables(modalities)
         on_device = tables.to(device(), torch.float32)
         vectors = every_galaxy(
-            partial(unit_embeddings, mode=mode, tables=on_device),
+            build.predictions,
+            partial(
+                unit_embeddings,
+                mode=mode,
+                tables=on_device,
+                basis=fitted_basis(build.predictions),
+            ),
             (WIDTHS[mode], AION_EMBEDDING_DIM),
         )
         for index, (modality, table) in enumerate(zip(modalities, tables, strict=True)):
@@ -43,7 +52,7 @@ def generate_slot_index() -> None:
             flat = vectors[:, span].reshape(-1, AION_EMBEDDING_DIM)
             arrays[f"{modality}_embedding"] = table.numpy(force=True)
             arrays[f"{modality}_centroids"] = write_menus(
-                SLOT_INDEX_STORE,
+                build.slot_index,
                 modality,
                 flat,
                 {
@@ -54,4 +63,4 @@ def generate_slot_index() -> None:
                     "vector": flat,
                 },
             )
-    SLOT_INDEX_STORE.save_master_menu(arrays)
+    build.slot_index.save_master_menu(arrays)

@@ -2,16 +2,18 @@ import sys
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from itertools import batched
-from typing import NamedTuple
 
 import numpy as np
 import pyarrow as pa
 import pytest
 from aion.fourm.modality_info import MODALITY_INFO
 from aion.modalities import DESISpectrum, LegacySurveyImage
+from datasets import Dataset
 from numpy.typing import ArrayLike
 from scipy.special import log_softmax
 
+from alphauniverse import data
+from alphauniverse.build import Build
 from alphauniverse.config import (
     HSC_TABLE_COLUMNS,
     IMAGE_MODES,
@@ -25,13 +27,11 @@ from alphauniverse.config import (
     TOP_CODES,
     store_schema,
 )
-from alphauniverse.encoding import store as encoding_store
-from alphauniverse.predictions import store as predictions_store
-from alphauniverse.predictions.build import embeddings, grams
+from alphauniverse.data import Data
+from alphauniverse.encoding.store import Cells
 from alphauniverse.predictions.build import predictions as predictions_module
+from alphauniverse.predictions.store import Predictions
 from alphauniverse.search import store as search_store
-from alphauniverse.text_search import text_search
-from alphauniverse.text_search.build import text_regression, text_views
 
 Predicted = dict[str, np.ndarray]
 
@@ -271,9 +271,6 @@ class FakeTextViews:
     def __init__(self) -> None:
         self.parts: dict[int | None, pa.Table] = {}
 
-    def exists(self, part: int | None) -> bool:
-        return part in self.parts
-
     def views(self, part: int | None) -> pa.Table:
         return self.parts[part]
 
@@ -340,40 +337,9 @@ class FakeIndex:
         ]
 
 
-class Fakes(NamedTuple):
-    tokens: FakeCells
-    encoded: FakeCells
-    predictions: FakePredictions
-    aion_predictions: FakeAionPredictions
-    grams: FakeGrams
-    token_embeddings: FakeTokenEmbeddings
-    joint_embedding: FakeJointEmbedding
-    text_views: FakeTextViews
-    text_regression: FakeTextRegression
-    text_vectors: FakeTextVectors
-    slot_index: FakeIndex
-    whole_mode_index: FakeIndex
-
-
-def stores() -> Fakes:
-    return Fakes(
-        tokens=encoding_store.TOKENS_STORE,
-        encoded=encoding_store.ENCODED_STORE,
-        predictions=predictions_store.PREDICTIONS_STORE,
-        aion_predictions=predictions_store.AION_PREDICTIONS_STORE,
-        grams=grams.GRAMS_STORE,
-        token_embeddings=embeddings.TOKEN_EMBEDDINGS_STORE,
-        joint_embedding=embeddings.JOINT_EMBEDDING_STORE,
-        text_views=text_views.TEXT_VIEWS_STORE,
-        text_regression=text_regression.TEXT_REGRESSION_STORE,
-        text_vectors=text_search.TEXT_VECTORS_STORE,
-        slot_index=search_store.SLOT_INDEX_STORE,
-        whole_mode_index=search_store.WHOLE_MODE_INDEX_STORE,
-    )
-
-
-def fakes() -> Fakes:
-    return Fakes(
+def fakes(source: Dataset | None = None) -> Build:
+    """A build whose every product is an in-memory fake, built from ``source``."""
+    return Build(
         FakeCells("tokens"),
         FakeCells("encoded"),
         FakePredictions(),
@@ -386,20 +352,28 @@ def fakes() -> Fakes:
         FakeTextVectors(),
         FakeIndex(search_store.SLOT_MENU),
         FakeIndex(search_store.WHOLE_MODE_MENU),
+        source,
     )
 
 
 @contextmanager
-def using(found: Fakes) -> Iterator[Fakes]:
-    """Replace every binding of each stored product's file implementation with a fake."""
-    replacements = {id(real): fake for real, fake in zip(stores(), found, strict=True)}
+def using(found: Build) -> Iterator[Build]:
+    """Make the runtime read ``found``'s runtime products in place of ``data()``."""
+    fake = Data(
+        found.tokens,
+        found.predictions,
+        found.aion_predictions,
+        found.text_vectors,
+        found.slot_index,
+        found.whole_mode_index,
+    )
     with pytest.MonkeyPatch.context() as patch:
         for name, module in list(sys.modules.items()):
             if name.partition(".")[0] != "alphauniverse":
                 continue
             for attribute, value in list(vars(module).items()):
-                if id(value) in replacements:
-                    patch.setattr(module, attribute, replacements[id(value)])
+                if value is data.data:
+                    patch.setattr(module, attribute, lambda: fake)
         forget()
         try:
             yield found
@@ -411,9 +385,9 @@ def identifiers(count: int) -> list[str]:
     return [f"galaxy-{galaxy}" for galaxy in range(count)]
 
 
-def write_tokens(coverage: dict[str, list[bool]] = COVERAGE) -> None:
+def write_tokens(tokens: Cells, coverage: dict[str, list[bool]] = COVERAGE) -> None:
     count = len(coverage["ls"])
-    with encoding_store.TOKENS_STORE.writer() as writer:
+    with tokens.writer() as writer:
         writer.write(
             [
                 {"object_id": name}
@@ -440,7 +414,9 @@ def random_predicted(galaxy: int) -> Predicted:
 
 
 def write_predictions(
-    count: int, predicted: Callable[[int], Predicted] = random_predicted
+    store: Predictions,
+    count: int,
+    predicted: Callable[[int], Predicted] = random_predicted,
 ) -> list[Predicted]:
     moments = {
         survey: predictions_module.Moments() for survey in predictions_module.SPECTRA
@@ -450,12 +426,12 @@ def write_predictions(
         for survey, key in predictions_module.SPECTRA.items():
             moments[survey].add(np.exp(found[key]))
     fitted = {survey: moment.basis() for survey, moment in moments.items()}
-    predictions_store.PREDICTIONS_STORE.save_basis(fitted)
+    store.save_basis(fitted)
     records = [
         predictions_module.record(name, predicted(galaxy), fitted)
         for galaxy, name in enumerate(identifiers(count))
     ]
-    with predictions_store.PREDICTIONS_STORE.writer() as writer:
+    with store.writer() as writer:
         for chunk in batched(records, BATCH):
             writer.write(list(chunk))
     return records

@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import numpy as np
 import pyarrow.compute as pc
 import pytest
@@ -5,6 +7,7 @@ import torch
 from aion.fourm.modality_info import MODALITY_INFO
 from aion.modalities import DESISpectrum, LegacySurveyImage
 
+from alphauniverse.build import Build
 from alphauniverse.config import (
     HSC_BANDS,
     HSC_TABLE_COLUMNS,
@@ -17,7 +20,6 @@ from alphauniverse.config import (
     TOKEN_SURVEYS,
 )
 from alphauniverse.encoding.build import encode as encode_module
-from tests.products import Fakes
 
 pytestmark = pytest.mark.usefixtures("random_weights")
 
@@ -123,7 +125,7 @@ def test_each_survey_lands_in_its_own_cell_images_first() -> None:
 
 
 def test_generated_stores_hold_each_galaxy_in_order_with_a_vector_per_token(
-    products: Fakes, monkeypatch: pytest.MonkeyPatch
+    products: Build,
 ) -> None:
     """Encoding writes both stores in dataset order, with one vector per token and none for missing surveys."""
     rows = [
@@ -131,9 +133,7 @@ def test_generated_stores_hold_each_galaxy_in_order_with_a_vector_per_token(
         galaxy(1, hsc=False, desi=False, sdss=False),
         galaxy(2, hsc=False, desi=False, sdss=True),
     ]
-    monkeypatch.setattr(encode_module, "dataset", lambda *_: rows)
-
-    encode_module.generate_embeddings()
+    encode_module.generate_embeddings(replace(products, source=rows))
 
     vectors = {
         column: pc.list_value_length(products.encoded.cells(column)).to_pylist()

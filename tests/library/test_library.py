@@ -7,6 +7,7 @@ import pytest
 
 import alphauniverse
 from alphauniverse import library
+from alphauniverse.build import Build
 from alphauniverse.config import (
     AION_SPECTRUM_GRID,
     HSC_BANDS,
@@ -21,7 +22,6 @@ from alphauniverse.search.build.whole_mode_index import generate_whole_mode_inde
 from alphauniverse.text_search.text_search import TextQuery, text_search
 from tests.products import (
     GALAXIES,
-    Fakes,
     fakes,
     identifiers,
     using,
@@ -52,12 +52,12 @@ MAP_SHAPES = {
 
 
 @pytest.fixture(scope="module", autouse=True)
-def store(random_weights: None) -> Iterator[Fakes]:
+def store(random_weights: None) -> Iterator[Build]:
     with using(fakes()) as products:
-        write_tokens()
-        write_predictions(GALAXIES)
-        generate_slot_index()
-        generate_whole_mode_index()
+        write_tokens(products.tokens)
+        write_predictions(products.predictions, GALAXIES)
+        generate_slot_index(products)
+        generate_whole_mode_index(products)
         rng = np.random.default_rng(0)
         ids = pa.array(identifiers(GALAXIES))
         with products.aion_predictions.writer() as writer:
@@ -170,7 +170,7 @@ def test_a_whole_mode_search_reads_public_names_as_their_modes() -> None:
 
 
 def test_a_text_search_gives_every_mode_s_contribution_by_public_name(
-    monkeypatch: pytest.MonkeyPatch,
+    store: Build, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Text search results carry each internal mode's contribution under its public name."""
     query = np.random.default_rng(1).standard_normal(WEMM_DIM).astype(np.float32)
@@ -178,7 +178,9 @@ def test_a_text_search_gives_every_mode_s_contribution_by_public_name(
 
     found = alphauniverse.search_by_text("a red galaxy", matches=4)
 
-    direct = text_search(TextQuery(text="a red galaxy", matches=4), lambda _: query)
+    direct = text_search(
+        TextQuery(text="a red galaxy", matches=4), lambda _: query, store.text_vectors
+    )
     assert found.galaxies == [f"galaxy-{galaxy}" for galaxy in direct.galaxies.tolist()]
     assert found.modality_scores.keys() == MAP_SHAPES.keys()
     for name, mode in (

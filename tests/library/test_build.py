@@ -1,11 +1,9 @@
 from pathlib import Path
 
-import pyarrow as pa
 import pytest
 
 from alphauniverse import build as build_module
-from alphauniverse import config
-from alphauniverse.config import ARTIFACTS, save_table
+from alphauniverse.config import ARTIFACTS
 
 
 def test_every_artifact_is_written_by_exactly_one_step() -> None:
@@ -15,20 +13,20 @@ def test_every_artifact_is_written_by_exactly_one_step() -> None:
     assert sorted(written) == sorted(ARTIFACTS)
 
 
-def test_a_build_resumes_at_the_first_step_missing_a_product(
+def test_a_build_into_a_non_empty_directory_runs_only_when_fresh(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A stopped build reruns from the first step with a missing product, and every step after it."""
+    """A build refuses a directory holding files, and empties it first when fresh."""
     ran = []
-    steps = {
-        (lambda name=name: ran.append(name)): (name,)
-        for name in ("tokens", "probabilities", "joint_embedding")
-    }
-    monkeypatch.setattr(config, "BUILD_DIR", tmp_path)
-    monkeypatch.setattr(build_module, "STEPS", steps)
-    for role in ("tokens", "joint_embedding"):
-        save_table(role, pa.table({}))
+    monkeypatch.setattr(build_module, "STEPS", {ran.append: ("tokens",)})
+    monkeypatch.setattr(build_module, "dataset", lambda *_: None)
+    (tmp_path / "tokens.lance").mkdir()
 
-    build_module.build()
+    with pytest.raises(FileExistsError):
+        build_module.build(tmp_path, "source")
+    assert not ran
 
-    assert ran == ["probabilities", "joint_embedding"]
+    build_module.build(tmp_path, "source", fresh=True)
+
+    assert len(ran) == 1
+    assert not (tmp_path / "tokens.lance").exists()

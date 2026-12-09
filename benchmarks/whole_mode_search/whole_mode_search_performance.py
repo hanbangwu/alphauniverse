@@ -20,10 +20,10 @@ MATCHES = 32
 
 def timeraw_load() -> tuple[str, str]:
     return (
-        "slot_level_search.master_menu(WHOLE_MODE_INDEX_STORE)",
+        "slot_level_search.master_menu(data().whole_mode_index)",
         (
-            "from alphauniverse.search import slot_level_search\n"
-            "from alphauniverse.search.store import WHOLE_MODE_INDEX_STORE"
+            "from alphauniverse.data import data\n"
+            "from alphauniverse.search import slot_level_search"
         ),
     )
 

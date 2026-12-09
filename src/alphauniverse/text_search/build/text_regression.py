@@ -1,7 +1,7 @@
 import json
 from collections.abc import Callable
 from itertools import product
-from typing import NamedTuple, Protocol
+from typing import TYPE_CHECKING, NamedTuple, Protocol
 
 import numpy as np
 import pyarrow as pa
@@ -12,7 +12,6 @@ from torch import nn
 from torch.optim.swa_utils import AveragedModel
 
 from alphauniverse.config import (
-    DATASET_REVISION,
     GRAM_NAMES,
     MODES,
     PARTS_PER_ROUND,
@@ -34,9 +33,11 @@ from alphauniverse.config import (
     save_arrays,
 )
 from alphauniverse.encoding.store import object_ids, rows
-from alphauniverse.predictions.build import embeddings
 from alphauniverse.text_search.build import text_views
-from alphauniverse.text_search.text_search import TEXT_VECTORS_STORE, embed_queries
+from alphauniverse.text_search.text_search import embed_queries
+
+if TYPE_CHECKING:
+    from alphauniverse.build import Build
 
 HIDDEN = 512
 KIND_WIDTH = 16
@@ -125,20 +126,20 @@ class TextRegression(Protocol):
 
 
 class TextRegressionFiles:
+    def __init__(self, root: str) -> None:
+        self.root = root
+
     def bases(self) -> dict[str, np.ndarray]:
-        return load_arrays("text_bases")
+        return load_arrays(self.root, "text_bases")
 
     def weights(self) -> dict[str, np.ndarray]:
-        return load_arrays("text_regression")
+        return load_arrays(self.root, "text_regression")
 
     def save(
         self, bases: dict[str, np.ndarray], weights: dict[str, np.ndarray]
     ) -> None:
-        save_arrays("text_regression", weights)
-        save_arrays("text_bases", bases)
-
-
-TEXT_REGRESSION_STORE: TextRegression = TextRegressionFiles()
+        save_arrays(self.root, "text_regression", weights)
+        save_arrays(self.root, "text_bases", bases)
 
 
 class HeldOut(NamedTuple):
@@ -169,10 +170,14 @@ class Regression(nn.Module):
         return self.layers(torch.cat([condition, present, self.kind(kind)], dim=-1))
 
 
-def views(table: pa.Table) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+def views(
+    build: "Build", table: pa.Table
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     embedding = table.column("embedding").combine_chunks().flatten().to_numpy()
     return (
-        torch.tensor(rows(table.column("object_id")), device=device()).long(),
+        torch.tensor(
+            rows(build.tokens, table.column("object_id")), device=device()
+        ).long(),
         torch.tensor(table.column("view_type").to_numpy(), device=device()).long(),
         torch.tensor(embedding.reshape(len(table), WEMM_DIM), device=device()).float(),
     )
@@ -314,8 +319,8 @@ def identification(
     return sums / torch.bincount(held.view_types, minlength=len(VIEW_TYPES))
 
 
-def evaluated(joint: torch.Tensor, bases: Bases) -> HeldOut:
-    owners, view_types, found = views(text_views.TEXT_VIEWS_STORE.views(None))
+def evaluated(build: "Build", joint: torch.Tensor, bases: Bases) -> HeldOut:
+    owners, view_types, found = views(build, build.text_views.views(None))
     galaxies = owners.unique()
     return HeldOut(
         galaxies,
@@ -375,20 +380,21 @@ def report(network: Regression, held: HeldOut, bases: Bases) -> dict:
     }
 
 
-def train_text_regression() -> None:
+def train_text_regression(build: "Build") -> None:
     import wandb
 
-    text_views.generate_text_views()
-    joint = torch.tensor(embeddings.joint_embedding(), device=device())
+    text_views.generate_text_views(build)
+    joint = torch.tensor(build.joint_embedding.embedding(), device=device())
     _, first_kinds, first_found = views(
+        build,
         pa.concat_tables(
-            text_views.TEXT_VIEWS_STORE.views(index) for index in range(PARTS_PER_ROUND)
-        )
+            build.text_views.views(index) for index in range(PARTS_PER_ROUND)
+        ),
     )
     bases = fitted_bases(first_kinds, first_found) | whitening(
-        joint[text_views.training()]
+        joint[text_views.training(build)]
     )
-    held = evaluated(joint, bases)
+    held = evaluated(build, joint, bases)
     everything = torch.ones(1, len(GRAM_NAMES), device=device())
     count = TEXT_VIEW_PARTS * VIEWS_PER_PART
     owners = torch.empty(count, dtype=torch.long, device=device())
@@ -396,9 +402,7 @@ def train_text_regression() -> None:
     targets = torch.empty(count, TEXT_RANK, device=device())
     for index in range(TEXT_VIEW_PARTS):
         rows = slice(index * VIEWS_PER_PART, (index + 1) * VIEWS_PER_PART)
-        owners[rows], kinds[rows], found = views(
-            text_views.TEXT_VIEWS_STORE.views(index)
-        )
+        owners[rows], kinds[rows], found = views(build, build.text_views.views(index))
         targets[rows] = coefficients(
             bases, kinds[rows], residuals(bases["mean"], kinds[rows], found)
         )
@@ -420,7 +424,6 @@ def train_text_regression() -> None:
         project=WANDB_PROJECT,
         job_type="train",
         tags=["text_regression"],
-        group=DATASET_REVISION,
         mode=WANDB_MODE,
         config={
             "rank": TEXT_RANK,
@@ -452,7 +455,7 @@ def train_text_regression() -> None:
         found = {"views": len(owners)} | report(average.module, held, bases)
         run.summary.update(found)
         print(json.dumps(found, indent=1))
-    TEXT_REGRESSION_STORE.save(
+    build.text_regression.save(
         {name: value.cpu().numpy() for name, value in bases.items()},
         {
             name: value.cpu().numpy()
@@ -461,17 +464,14 @@ def train_text_regression() -> None:
     )
 
 
-def stored_regression() -> tuple[Regression, Bases]:
+def stored_regression(store: TextRegression) -> tuple[Regression, Bases]:
     bases = {
         name: torch.from_numpy(value).to(device())
-        for name, value in TEXT_REGRESSION_STORE.bases().items()
+        for name, value in store.bases().items()
     }
     network = Regression()
     network.load_state_dict(
-        {
-            name: torch.from_numpy(value)
-            for name, value in TEXT_REGRESSION_STORE.weights().items()
-        }
+        {name: torch.from_numpy(value) for name, value in store.weights().items()}
     )
     return network.to(device()).eval(), bases
 
@@ -505,12 +505,12 @@ def predicted_vectors(
     return found
 
 
-def generate_text_vectors() -> None:
-    network, bases = stored_regression()
-    joint = torch.tensor(embeddings.joint_embedding(), device=device())
+def generate_text_vectors(build: "Build") -> None:
+    network, bases = stored_regression(build.text_regression)
+    joint = torch.tensor(build.joint_embedding.embedding(), device=device())
     vectors = predicted_vectors(network, bases, joint, torch.arange(len(joint)))
-    TEXT_VECTORS_STORE.save_vectors(object_ids(), vectors)
-    TEXT_VECTORS_STORE.save_query_mean(embed_queries(generic_queries()).mean(axis=0))
+    build.text_vectors.save_vectors(object_ids(build.tokens), vectors)
+    build.text_vectors.save_query_mean(embed_queries(generic_queries()).mean(axis=0))
 
 
 def generic_queries() -> list[str]:

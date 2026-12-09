@@ -6,6 +6,8 @@ import pytest
 from aion.fourm.modality_info import MODALITY_INFO
 from aion.modalities import LegacySurveyImage
 
+from alphauniverse import data
+from alphauniverse.build import Build
 from alphauniverse.config import (
     IMAGE_MODES,
     KEPT,
@@ -19,13 +21,11 @@ from alphauniverse.config import (
     TOP_CODES,
     WIDTHS,
 )
-from alphauniverse.predictions import store as predictions_store
 from alphauniverse.search import pql
 from tests.products import (
     COVERAGE,
     GALAXIES,
     ArrayRows,
-    Fakes,
     fakes,
     using,
     write_predictions,
@@ -53,15 +53,15 @@ OFFSETS = dict(zip(MODES, accumulate((0, *WIDTHS.values()))))
 
 
 @pytest.fixture(scope="module")
-def store() -> Iterator[Fakes]:
+def store() -> Iterator[Build]:
     with using(fakes()) as products:
-        write_tokens()
-        write_predictions(GALAXIES)
+        write_tokens(products.tokens)
+        write_predictions(products.predictions, GALAXIES)
         yield products
 
 
 @pytest.fixture(scope="module")
-def stored(store: Fakes) -> ArrayRows:
+def stored(store: Build) -> ArrayRows:
     return store.predictions.take(np.arange(GALAXIES))
 
 
@@ -86,7 +86,7 @@ def dense(rows: ArrayRows, mode: str, kept: int) -> np.ndarray:
         return found
     if mode in SPECTRUM_MODES:
         survey = SPECTRUM_MODES[mode]
-        mean, directions = predictions_store.PREDICTIONS_STORE.basis(survey)
+        mean, directions = data.data().predictions.basis(survey)
         coefficients = (
             rows.spectrum_offsets(survey).astype(np.float64)[..., None]
             + rows.spectrum_coefficients(survey).astype(np.float64)
@@ -174,7 +174,7 @@ def test_basket_maps_show_each_slot_s_best_overlap_with_a_selected_slot(
 
 
 def test_predicted_lists_the_needed_observations_each_galaxy_lacks(
-    store: Fakes,
+    store: Build,
 ) -> None:
     """Predicted lists, per galaxy, the observations its modes need that it lacks."""
     galaxies = np.arange(GALAXIES)
@@ -192,7 +192,7 @@ def test_predicted_lists_the_needed_observations_each_galaxy_lacks(
 
 
 def test_ranked_puts_the_query_first_and_drops_galaxies_lacking_a_required_observation(
-    store: Fakes,
+    store: Build,
 ) -> None:
     """Ranking puts the query first, then the others by descending score, keeping only those observed in every required survey."""
     scored = np.arange(GALAXIES, dtype=np.float32)

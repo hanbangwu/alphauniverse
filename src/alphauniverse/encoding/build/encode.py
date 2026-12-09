@@ -1,5 +1,6 @@
 from contextlib import ExitStack
 from functools import cache
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
@@ -30,8 +31,10 @@ from alphauniverse.config import (
     TOKEN_SURVEYS,
     device,
 )
-from alphauniverse.dataset.dataset import dataset, redshift
-from alphauniverse.encoding.store import ENCODED_STORE, TOKENS_STORE
+from alphauniverse.source import redshift
+
+if TYPE_CHECKING:
+    from alphauniverse.build import Build
 
 
 def codec() -> CodecManager:
@@ -179,25 +182,25 @@ def by_survey(
     }
 
 
-def generate_embeddings() -> None:
-    data = dataset()
+def generate_embeddings(build: "Build") -> None:
+    data = build.source
     with ExitStack() as stack:
         writers = {
             store: stack.enter_context(store.writer())
-            for store in (ENCODED_STORE, TOKENS_STORE)
+            for store in (build.encoded, build.tokens)
         }
         for galaxy in tqdm(range(len(data)), desc="encode"):
             row = data[galaxy]
             groups = tokenize(row)
             context, modality_mask = encode(groups)
             cells = {
-                ENCODED_STORE: {
+                build.encoded: {
                     survey: list(vectors.astype(np.float16))
                     for survey, vectors in by_survey(
                         context, groups, modality_mask
                     ).items()
                 },
-                TOKENS_STORE: {
+                build.tokens: {
                     survey: np.concatenate(
                         [
                             slot.reshape(-1).cpu().numpy().astype(dtype=np.uint32)

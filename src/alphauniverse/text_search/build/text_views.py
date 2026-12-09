@@ -1,9 +1,8 @@
 import multiprocessing
-from collections.abc import Callable
 from concurrent.futures import Executor, ProcessPoolExecutor, ThreadPoolExecutor
-from functools import cache, partial
+from functools import cache
 from io import BytesIO
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 import lance
 import numpy as np
@@ -37,15 +36,17 @@ from alphauniverse.config import (
     SpectrumSurvey,
     artifact,
     save_table,
-    stored,
     stored_table,
 )
-from alphauniverse.dataset.dataset import dataset, image, predicted_image, samples
-from alphauniverse.encoding import store as encoding
-from alphauniverse.predictions import store as predictions
+from alphauniverse.encoding.store import object_ids, observed
 from alphauniverse.predictions.build import aion_predictions
 from alphauniverse.predictions.build.observations import table_values
+from alphauniverse.predictions.store import fitted_basis
+from alphauniverse.source import image, predicted_image, samples
 from alphauniverse.text_search.text_search import text_model
+
+if TYPE_CHECKING:
+    from alphauniverse.build import Build
 
 SAMPLE_WEIGHTS = {mode: 8 if mode in TABLE_MODES else 4 for mode in MODES}
 SMOOTHING = (1, 2, 3)
@@ -61,23 +62,23 @@ HELD_OUT_GALAXIES = 500
 VALIDATION = 0.3
 
 
-def held_out() -> np.ndarray:
-    galaxies = np.arange(len(dataset()))
+def held_out(build: "Build") -> np.ndarray:
+    galaxies = np.arange(len(build.source))
     _, validation = train_test_split(galaxies, test_size=VALIDATION, random_state=SEED)
     return galaxies[
         np.isin(galaxies, validation) | np.isin(galaxies, PROTOTYPE_HELD_OUT)
     ]
 
 
-def training() -> np.ndarray:
-    return np.setdiff1d(np.arange(len(dataset())), held_out())
+def training(build: "Build") -> np.ndarray:
+    return np.setdiff1d(np.arange(len(build.source)), held_out(build))
 
 
-def weights(galaxies: np.ndarray) -> np.ndarray:
+def weights(build: "Build", galaxies: np.ndarray) -> np.ndarray:
     columns = []
     for kind, name in VIEW_TYPES:
         if kind == "observed":
-            columns.append(encoding.observed(MODE_SURVEYS[name])[galaxies])
+            columns.append(observed(build.tokens, MODE_SURVEYS[name])[galaxies])
         elif kind == "sample":
             columns.append(np.full(len(galaxies), SAMPLE_WEIGHTS[name]))
         else:
@@ -145,6 +146,7 @@ def catalog_text(mode: str, values: np.ndarray, rng: np.random.Generator) -> str
 
 
 def realized(
+    build: "Build",
     mode: str,
     kind: str,
     galaxies: np.ndarray,
@@ -152,15 +154,15 @@ def realized(
     pool: Executor,
 ) -> list[PIL.Image.Image] | list[str]:
     if kind == "aion_prediction":
-        predicted = predictions.AION_PREDICTIONS_STORE.prediction(mode, galaxies)
+        predicted = build.aion_predictions.prediction(mode, galaxies)
     elif kind == "sample":
         predicted = aion_predictions.sampled(
-            predictions.PREDICTIONS_STORE.take(galaxies), mode, rng
+            build.predictions.take(galaxies), mode, rng, fitted_basis(build.predictions)
         )
     if mode in IMAGE_MODES:
         survey = IMAGE_MODES[mode]
         encoded = (
-            [image(galaxy, survey) for galaxy in galaxies.tolist()]
+            [image(build.source, galaxy, survey) for galaxy in galaxies.tolist()]
             if kind == "observed"
             else [predicted_image(flux, survey) for flux in predicted]
         )
@@ -168,7 +170,7 @@ def realized(
     if mode in SPECTRUM_MODES:
         survey = SPECTRUM_MODES[mode]
         if kind == "observed":
-            cells = dataset().data.column(TOKEN_SURVEYS[survey])
+            cells = build.source.data.column(TOKEN_SURVEYS[survey])
             wavelengths, fluxes = zip(
                 *(samples(cells[galaxy]).values() for galaxy in galaxies.tolist())
             )
@@ -177,7 +179,11 @@ def realized(
         sigmas = rng.choice(SMOOTHING, len(galaxies))
         surveys = [survey] * len(galaxies)
         return list(pool.map(plotted, wavelengths, fluxes, surveys, sigmas))
-    values = table_values(mode, galaxies)[0] if kind == "observed" else predicted
+    values = (
+        table_values(build.tokens, build.source, mode, galaxies)[0]
+        if kind == "observed"
+        else predicted
+    )
     return [catalog_text(mode, row, rng) for row in values]
 
 
@@ -193,6 +199,7 @@ def joined(documents: tuple[PIL.Image.Image | str, ...]) -> list[dict] | str:
 
 
 def combined(
+    build: "Build",
     members: tuple[str, ...],
     galaxies: np.ndarray,
     rng: np.random.Generator,
@@ -201,12 +208,12 @@ def combined(
     parts = []
     for mode in members:
         kinds = rng.integers(
-            ~encoding.observed(MODE_SURVEYS[mode])[galaxies], len(VIEW_KINDS)
+            ~observed(build.tokens, MODE_SURVEYS[mode])[galaxies], len(VIEW_KINDS)
         )
         member = [None] * len(galaxies)
         for kind in np.unique(kinds):
             chosen = np.flatnonzero(kinds == kind)
-            found = realized(mode, VIEW_KINDS[kind], galaxies[chosen], rng, pool)
+            found = realized(build, mode, VIEW_KINDS[kind], galaxies[chosen], rng, pool)
             for position, document in zip(chosen, found):
                 member[position] = document
         parts.append(member)
@@ -214,6 +221,7 @@ def combined(
 
 
 def documents(
+    build: "Build",
     view_type: tuple[str, str],
     galaxies: np.ndarray,
     rng: np.random.Generator,
@@ -221,11 +229,12 @@ def documents(
 ) -> list:
     kind, name = view_type
     if kind == "combination":
-        return combined(VIEW_COMBINATIONS[name], galaxies, rng, pool)
-    return realized(name, kind, galaxies, rng, pool)
+        return combined(build, VIEW_COMBINATIONS[name], galaxies, rng, pool)
+    return realized(build, name, kind, galaxies, rng, pool)
 
 
 def embedded(
+    build: "Build",
     owners: np.ndarray,
     view_types: np.ndarray,
     rng: np.random.Generator,
@@ -237,7 +246,12 @@ def embedded(
     with ThreadPoolExecutor(1) as renderer:
         rendering = [
             renderer.submit(
-                documents, VIEW_TYPES[view_types[chosen[0]]], owners[chosen], rng, pool
+                documents,
+                build,
+                VIEW_TYPES[view_types[chosen[0]]],
+                owners[chosen],
+                rng,
+                pool,
             )
             for chosen in members
         ]
@@ -249,7 +263,11 @@ def embedded(
 
 
 def part(
-    index: int, galaxies: np.ndarray, found: np.ndarray, pool: Executor
+    build: "Build",
+    index: int,
+    galaxies: np.ndarray,
+    found: np.ndarray,
+    pool: Executor,
 ) -> pa.Table:
     rng = np.random.default_rng([SEED, index])
     chosen = rng.choice(
@@ -259,28 +277,28 @@ def part(
     owners = galaxies[owners]
     return pa.table(
         {
-            "object_id": encoding.object_ids().take(owners),
+            "object_id": object_ids(build.tokens).take(owners),
             "view_type": view_types,
-            "embedding": embedded(owners, view_types, rng, pool),
+            "embedding": embedded(build, owners, view_types, rng, pool),
         },
         schema=TEXT_VIEWS,
     )
 
 
-def held_out_views(pool: Executor) -> pa.Table:
+def held_out_views(build: "Build", pool: Executor) -> pa.Table:
     rng = np.random.default_rng(np.random.SeedSequence(SEED).spawn(1)[0])
-    held = held_out()
+    held = held_out(build)
     prototype = np.intersect1d(held, PROTOTYPE_HELD_OUT)
     others = np.setdiff1d(held, prototype)
     chosen = rng.choice(others, HELD_OUT_GALAXIES - len(prototype), replace=False)
     galaxies = np.union1d(prototype, chosen)
-    owners, view_types = np.nonzero(weights(galaxies))
+    owners, view_types = np.nonzero(weights(build, galaxies))
     owners = galaxies[owners]
     return pa.table(
         {
-            "object_id": encoding.object_ids().take(owners),
+            "object_id": object_ids(build.tokens).take(owners),
             "view_type": view_types,
-            "embedding": embedded(owners, view_types, rng, pool),
+            "embedding": embedded(build, owners, view_types, rng, pool),
         },
         schema=TEXT_VIEWS,
     )
@@ -293,8 +311,6 @@ class TextViews(Protocol):
     position in ``VIEW_TYPES`` and its WeMM-Embedding embedding.
     """
 
-    def exists(self, part: int | None) -> bool: ...
-
     def views(self, part: int | None) -> pa.Table: ...
 
     def save(self, part: int | None, views: pa.Table) -> None: ...
@@ -303,38 +319,26 @@ class TextViews(Protocol):
 class TextViewFiles:
     """The held-out views, and the parts as one table with one fragment per part."""
 
-    def exists(self, part: int | None) -> bool:
-        if part is None:
-            return stored("text_views_held_out")
-        return stored("text_views") and part < len(
-            stored_table("text_views").get_fragments()
-        )
+    def __init__(self, root: str) -> None:
+        self.root = root
 
     def views(self, part: int | None) -> pa.Table:
         if part is None:
-            return stored_table("text_views_held_out").to_table()
-        return stored_table("text_views").get_fragment(part).to_table()
+            return stored_table(self.root, "text_views_held_out").to_table()
+        return stored_table(self.root, "text_views").get_fragment(part).to_table()
 
     def save(self, part: int | None, views: pa.Table) -> None:
         if part is None:
-            save_table("text_views_held_out", views)
+            save_table(self.root, "text_views_held_out", views)
         else:
-            lance.write_dataset(views, artifact("text_views"), mode="append")
+            lance.write_dataset(views, artifact(self.root, "text_views"), mode="append")
 
 
-TEXT_VIEWS_STORE: TextViews = TextViewFiles()
-
-
-def written(part: int | None, table: Callable[[], pa.Table]) -> None:
-    if not TEXT_VIEWS_STORE.exists(part):
-        TEXT_VIEWS_STORE.save(part, table())
-
-
-def generate_text_views() -> None:
-    galaxies = training()
-    found = weights(galaxies)
+def generate_text_views(build: "Build") -> None:
+    galaxies = training(build)
+    found = weights(build, galaxies)
     context = multiprocessing.get_context("spawn")
     with ProcessPoolExecutor(PLOTTERS, mp_context=context) as pool:
-        written(None, partial(held_out_views, pool))
+        build.text_views.save(None, held_out_views(build, pool))
         for index in tqdm(range(TEXT_VIEW_PARTS), desc="text views"):
-            written(index, partial(part, index, galaxies, found, pool))
+            build.text_views.save(index, part(build, index, galaxies, found, pool))

@@ -2,16 +2,14 @@ from collections.abc import Iterable, Sequence
 from functools import cache
 from typing import Protocol
 
-import fsspec
 import lance
 import numpy as np
 import pyarrow as pa
-from safetensors.numpy import load
 
 from alphauniverse.config import (
     AION_EMBEDDING_DIM,
-    INDEX_REPOSITORY,
-    INDEX_REVISION,
+    artifact,
+    load_arrays,
     save_arrays,
     save_table,
     stored_table,
@@ -72,17 +70,16 @@ class IndexFiles:
         self.root, self.name, self.schema = root, name, schema
 
     def master_menu(self) -> dict[str, np.ndarray]:
-        with fsspec.open(f"{self.root}/{self.name}_master_menu.safetensors") as stored:
-            return load(stored.read())
+        return load_arrays(self.root, f"{self.name}_master_menu")
 
     def menus(self, modality: str, clusters: Sequence[int]) -> pa.Table:
-        return opened(f"{self.root}/{self.name}_menus_{modality}.lance").to_table(
+        return opened(artifact(self.root, f"{self.name}_menus_{modality}")).to_table(
             columns=self.schema.names,
             filter=f"cluster IN ({', '.join(map(str, clusters))})",
         )
 
     def save_master_menu(self, arrays: dict[str, np.ndarray]) -> None:
-        save_arrays(f"{self.name}_master_menu", arrays)
+        save_arrays(self.root, f"{self.name}_master_menu", arrays)
 
     def save_menus(
         self, modality: str, clusters: Iterable[dict[str, np.ndarray]]
@@ -96,14 +93,8 @@ class IndexFiles:
         )
         role = f"{self.name}_menus_{modality}"
         save_table(
+            self.root,
             role,
             pa.RecordBatchReader.from_batches(self.schema.append(CLUSTER), batches),
         )
-        stored_table(role).create_scalar_index("cluster", "BTREE")
-
-
-INDEX_ROOT = f"hf://datasets/{INDEX_REPOSITORY}@{INDEX_REVISION}"
-SLOT_INDEX_STORE: VectorIndex = IndexFiles(INDEX_ROOT, "slot", SLOT_MENU)
-WHOLE_MODE_INDEX_STORE: VectorIndex = IndexFiles(
-    INDEX_ROOT, "whole_mode", WHOLE_MODE_MENU
-)
+        stored_table(self.root, role).create_scalar_index("cluster", "BTREE")

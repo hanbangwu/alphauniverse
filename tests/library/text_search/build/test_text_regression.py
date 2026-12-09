@@ -6,6 +6,7 @@ import pyarrow as pa
 import pytest
 import torch
 
+from alphauniverse.build import Build
 from alphauniverse.config import (
     GRAM_NAMES,
     MODES,
@@ -13,9 +14,8 @@ from alphauniverse.config import (
     VIEW_TYPES,
     WEMM_DIM,
 )
-from alphauniverse.predictions.build import embeddings
 from alphauniverse.text_search.build import text_regression, text_views
-from tests.products import GALAXIES, Fakes, identifiers, write_tokens
+from tests.products import GALAXIES, identifiers, write_tokens
 
 
 def identity_bases(width: int) -> dict[str, torch.Tensor]:
@@ -100,11 +100,11 @@ def test_a_view_type_too_rare_for_its_own_basis_gets_its_mode_s() -> None:
 
 
 def test_training_draws_every_view_type_a_galaxy_has_equally_often(
-    products: Fakes,
+    products: Build,
 ) -> None:
     """Training weights undo sampling weights, so every view type a galaxy has counts equally."""
-    write_tokens()
-    drawn = text_views.weights(np.arange(GALAXIES))
+    write_tokens(products.tokens)
+    drawn = text_views.weights(products, np.arange(GALAXIES))
 
     found = (
         drawn * text_regression.training_weights(torch.arange(len(VIEW_TYPES))).numpy()
@@ -114,7 +114,7 @@ def test_training_draws_every_view_type_a_galaxy_has_equally_often(
 
 
 def test_a_galaxy_s_text_vectors_do_not_depend_on_its_batch(
-    products: Fakes, monkeypatch: pytest.MonkeyPatch
+    products: Build, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A galaxy's text vectors are the same whichever batch computes them."""
     for name, value in {
@@ -152,11 +152,11 @@ def test_a_galaxy_s_text_vectors_do_not_depend_on_its_batch(
         lambda texts: queries[[int(text) for text in texts]],
     )
 
-    text_regression.generate_text_vectors()
+    text_regression.generate_text_vectors(products)
 
     stored = products.text_vectors.vectors()
-    network, bases = text_regression.stored_regression()
-    joint = torch.from_numpy(embeddings.joint_embedding())
+    network, bases = text_regression.stored_regression(products.text_regression)
+    joint = torch.from_numpy(products.joint_embedding.embedding())
     alone = text_regression.predicted_vectors(network, bases, joint, torch.tensor([3]))
     assert stored.shape == (5, len(MODES), WEMM_DIM)
     np.testing.assert_allclose(stored[3], alone[0], rtol=1e-6, atol=1e-7)

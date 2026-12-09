@@ -8,9 +8,6 @@ from aion.fourm.modality_info import MODALITY_INFO
 from datasets import Dataset, load_dataset
 
 from alphauniverse.config import (
-    DATASET_AUTHOR,
-    DATASET_NAME,
-    DATASET_REVISION,
     HSC_BANDS,
     HSC_ZERO_POINT,
     LS_BANDS,
@@ -35,10 +32,9 @@ HSC_TO_NANOMAGGIES = 10 ** (-0.4 * (HSC_ZERO_POINT - LS_ZERO_POINT))
 
 
 @cache
-def dataset() -> Dataset:
-    return load_dataset(
-        f"{DATASET_AUTHOR}/{DATASET_NAME}", split="train", revision=DATASET_REVISION
-    )
+def source_dataset(repo: str, revision: str | None = None) -> Dataset:
+    """The Hugging Face dataset ``repo`` at ``revision``, its latest when ``None``."""
+    return load_dataset(repo, split="train", revision=revision)
 
 
 def encode(image: PIL.Image.Image) -> bytes:
@@ -74,8 +70,10 @@ def color(flux: np.ndarray, bands: list[str]) -> bytes:
     return encode(PIL.Image.fromarray((rgb * 255).astype(np.uint8)))
 
 
-def image_flux(galaxy: int, survey: ImageSurvey) -> tuple[np.ndarray, list[str]] | None:
-    cell = dataset().data.column(TOKEN_SURVEYS[survey])[galaxy]
+def image_flux(
+    data: Dataset, galaxy: int, survey: ImageSurvey
+) -> tuple[np.ndarray, list[str]] | None:
+    cell = data.data.column(TOKEN_SURVEYS[survey])[galaxy]
     if not cell.is_valid:
         return None
     bands = [band.partition("-")[2] for band in cell["band"].as_py()]
@@ -84,8 +82,8 @@ def image_flux(galaxy: int, survey: ImageSurvey) -> tuple[np.ndarray, list[str]]
     return flux * (HSC_TO_NANOMAGGIES if survey == "hsc" else 1), bands
 
 
-def image(galaxy: int, survey: ImageSurvey) -> bytes | None:
-    found = image_flux(galaxy, survey)
+def image(data: Dataset, galaxy: int, survey: ImageSurvey) -> bytes | None:
+    found = image_flux(data, galaxy, survey)
     if found is None:
         return None
     return color(*found)

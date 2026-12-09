@@ -9,8 +9,8 @@ from numpy.typing import ArrayLike
 
 from alphauniverse import config
 from alphauniverse.config import AION_SPECTRUM_GRID, REDSHIFT
+from alphauniverse.data import data
 from alphauniverse.encoding.store import object_ids, rows
-from alphauniverse.predictions.store import AION_PREDICTIONS_STORE
 from alphauniverse.search import pql, slot_level_search, whole_mode_search
 from alphauniverse.text_search.text_search import (
     TextQuery,
@@ -177,11 +177,11 @@ class SearchByTextResults:
 
 
 def row(galaxy: GalaxyId) -> int:
-    return int(rows([galaxy])[0])
+    return int(rows(data().tokens, [galaxy])[0])
 
 
 def identified(found: np.ndarray) -> list[GalaxyId]:
-    return object_ids().take(found).to_pylist()
+    return object_ids(data().tokens).take(found).to_pylist()
 
 
 def predict_image(galaxy: GalaxyId, survey: ImageSurvey) -> np.ndarray:
@@ -206,7 +206,7 @@ def predict_image(galaxy: GalaxyId, survey: ImageSurvey) -> np.ndarray:
     ValueError
         If the galaxy is unknown.
     """
-    return AION_PREDICTIONS_STORE.prediction(f"{survey}_image", [row(galaxy)])[0]
+    return data().aion_predictions.prediction(f"{survey}_image", [row(galaxy)])[0]
 
 
 def predict_spectrum(galaxy: GalaxyId, survey: SpectrumSurvey) -> Table:
@@ -234,7 +234,7 @@ def predict_spectrum(galaxy: GalaxyId, survey: SpectrumSurvey) -> Table:
     return Table(
         {
             "wavelength": AION_SPECTRUM_GRID * u.AA,
-            "flux": AION_PREDICTIONS_STORE.prediction(
+            "flux": data().aion_predictions.prediction(
                 f"{survey}_spectrum", [row(galaxy)]
             )[0],
         }
@@ -265,7 +265,7 @@ def predict_tabular(galaxy: GalaxyId, survey: TableSurvey) -> Table:
     """
     names = {"ls": LS_TABLE_COLUMNS, "hsc": HSC_TABLE_COLUMNS}.get(survey, ("Z",))
     mode = f"{survey}_table" if survey in ("ls", "hsc") else REDSHIFT
-    values = AION_PREDICTIONS_STORE.prediction(mode, [row(galaxy)])[0]
+    values = data().aion_predictions.prediction(mode, [row(galaxy)])[0]
     return Table(rows=[values.tolist()], names=names)
 
 
@@ -504,7 +504,9 @@ def search_by_text(text: str, matches: int = 32) -> SearchByTextResults:
         ``modality_scores`` gives the redshift token's contribution under both
         ``"desi_table"`` and ``"sdss_table"``.
     """
-    found = text_search(TextQuery(text=text, matches=matches), embed_query)
+    found = text_search(
+        TextQuery(text=text, matches=matches), embed_query, data().text_vectors
+    )
     contributions = dict(
         zip(config.MODES, found.contributions.numpy(force=True).T, strict=True)
     )

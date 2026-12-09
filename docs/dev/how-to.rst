@@ -12,22 +12,20 @@ The dataset is built outside the deployed pipeline:
 
    uv run --group dataset python -m scripts.alphauniverse_cosmos
 
-The library's build, on the machine it runs on, builds the library's products into ``ALPHAUNIVERSE_DATA_DIR`` (``artifacts`` by default) from the dataset at ``DATASET_REVISION``; the AION steps need a GPU. A step runs when any of its products is missing or an earlier step ran, so a stopped build resumes; ``fresh`` empties the directory first, which reruns every step and is needed after a change to a build step. Given a Hugging Face dataset repository, it then uploads the directory there in one commit, which needs a token with write access, from ``HF_TOKEN`` or a login:
+The library's build, on the machine it runs on, runs every step into a local output directory, which must be empty unless ``--fresh`` empties it first; the AION steps need a GPU. It builds from a Hugging Face dataset at ``--source-revision``, its latest when unset. Given ``--upload-to``, it then uploads the directory to that Hugging Face dataset repository in one commit, which needs a token with write access, from ``HF_TOKEN`` or a login:
 
 .. code-block:: sh
 
    uv run hf auth login
-   uv run --extra build python -c "from alphauniverse.build import build; build('hanbangwu/alphauniverse')"
+   uv run --extra build python -m alphauniverse.build artifacts hanbangwu/alphauniverse-cosmos --upload-to hanbangwu/alphauniverse
 
-On Modal, ``generate_artifacts`` runs the same build on an L4 into ``/cache/artifacts`` on the volume, for up to 24 hours, with the token from the ``huggingface-secret`` secret, which each Modal environment needs. Start it from the checked-out code, detached so that it keeps running after the command returns; ``--repository`` names the repository to upload to, and without it the build only writes to the volume, and ``--fresh`` empties ``/cache/artifacts`` first:
+On Modal, ``generate_artifacts`` runs the same build on an L4, for up to 24 hours, with the token from the ``huggingface-secret`` secret, which each Modal environment needs; it takes the same options, and an output directory under ``/cache`` is kept on the volume. Start it from the checked-out code, detached so that it keeps running after the command returns:
 
 .. code-block:: sh
 
-   uv run modal run --detach --env dev -m modal_app::generate_artifacts --fresh --repository hanbangwu/alphauniverse
+   uv run modal run --detach --env dev -m modal_app::generate_artifacts --output-dir /cache/build --source hanbangwu/alphauniverse-cosmos --fresh --upload-to hanbangwu/alphauniverse
 
-Text artifacts are not keyed by text model: after changing ``WEMM``, move ``text_views``, ``text_views_held_out``, ``text_regression``, ``text_bases``, ``text_vectors`` and ``text_query_mean`` aside before rerunning ``generate_text_views``, ``train_text_regression`` and ``generate_text_vectors``, or new views are mixed with old ones.
-
-``generate_artifacts`` writes to the volume production serves from. To build into the ``dev`` Modal environment instead, which has its own app, volume and secrets, add ``--env dev`` after ``modal run``.
+Leave out ``--env dev`` to run in the production Modal environment, which has its own app, volume and secrets.
 
 Run the tests and linters
 -------------------------

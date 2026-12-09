@@ -14,16 +14,17 @@ from alphauniverse.config import (
     galaxy_count,
     tensor,
 )
+from alphauniverse.data import data
 from alphauniverse.predictions.store import (
-    PREDICTIONS_STORE,
+    Basis,
     PredictionRows,
     dense_image_tokens,
     distributions,
-    row,
+    fitted_basis,
     spectrum_token_coefficients,
 )
 from alphauniverse.search import pql
-from alphauniverse.search.store import SLOT_INDEX_STORE, VectorIndex
+from alphauniverse.search.store import VectorIndex
 
 
 class SlotResults(NamedTuple):
@@ -36,7 +37,7 @@ class SlotResults(NamedTuple):
 
 
 def slot_embeddings(
-    rows: PredictionRows, mode: str, tables: torch.Tensor
+    rows: PredictionRows, mode: str, tables: torch.Tensor, basis: Basis
 ) -> torch.Tensor:
     """Each galaxy's slot embeddings in a mode: AION's token embeddings, weighted
     by the slot's predicted token distribution.
@@ -47,7 +48,9 @@ def slot_embeddings(
         found = dense_image_tokens(rows, IMAGE_MODES[mode], slice(None))
     elif mode in SPECTRUM_MODES:
         found = distributions(
-            mode, spectrum_token_coefficients(rows, SPECTRUM_MODES[mode], slice(None))
+            mode,
+            spectrum_token_coefficients(rows, SPECTRUM_MODES[mode], slice(None)),
+            basis,
         )
     else:
         found = rows.table_values(mode)
@@ -72,7 +75,7 @@ def master_menu(store: VectorIndex) -> dict[str, torch.Tensor]:
 def tables(mode: str) -> torch.Tensor:
     return torch.stack(
         [
-            master_menu(SLOT_INDEX_STORE)[f"{modality}_embedding"]
+            master_menu(data().slot_index)[f"{modality}_embedding"]
             for modality in AION_MODALITIES[mode]
         ]
     )
@@ -93,12 +96,20 @@ def matched(
 
 
 def mode_scores(galaxy: int, mode: str, slots: np.ndarray) -> np.ndarray:
-    queries = F.normalize(slot_embeddings(row(galaxy), mode, tables(mode))[0], dim=-1)
+    queries = F.normalize(
+        slot_embeddings(
+            data().predictions.take([galaxy]),
+            mode,
+            tables(mode),
+            fitted_basis(data().predictions),
+        )[0],
+        dim=-1,
+    )
     best = np.full(galaxy_count(), -np.inf, np.float32)
     for index, modality in enumerate(AION_MODALITIES[mode]):
         if len(chosen := covered(mode, index, slots)):
             galaxies, found = matched(
-                SLOT_INDEX_STORE, modality, queries[torch.from_numpy(chosen)]
+                data().slot_index, modality, queries[torch.from_numpy(chosen)]
             )
             np.maximum.at(best, galaxies, found)
     return best
@@ -116,7 +127,7 @@ def search(query: pql.Query) -> SlotResults:
     galaxies = galaxies[(galaxies == query.galaxy) | np.isfinite(scored[galaxies])]
     forms = pql.galaxy_forms(query.galaxy)
     peaks = pql.slot_peaks(forms)
-    rows = PREDICTIONS_STORE.take(galaxies)
+    rows = data().predictions.take(galaxies)
     tokens = {
         mode: slots
         for mode, slots in selected.items()

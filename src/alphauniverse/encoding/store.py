@@ -59,12 +59,12 @@ class RowWriter:
 
 
 class CellFiles:
-    def __init__(self, role: str) -> None:
-        self.role = role
+    def __init__(self, root: str, role: str) -> None:
+        self.root, self.role = root, role
 
     @cached_property
     def dataset(self) -> lance.LanceDataset:
-        return stored_table(self.role)
+        return stored_table(self.root, self.role)
 
     def count(self) -> int:
         return self.dataset.count_rows()
@@ -78,28 +78,26 @@ class CellFiles:
     @contextmanager
     def writer(self) -> Iterator[CellWriter]:
         schema = store_schema(self.role)
-        with table_writer(self.role, schema) as writer:
+        with table_writer(self.root, self.role, schema) as writer:
             yield RowWriter(writer, schema)
 
 
-TOKENS_STORE: Cells = CellFiles("tokens")
-ENCODED_STORE: Cells = CellFiles("encoded")
+@cache
+def object_ids(tokens: Cells) -> pa.Array:
+    """Each galaxy's Legacy Survey ``object_id``, in ``tokens`` order."""
+    return tokens.object_ids()
 
 
-def object_ids() -> pa.Array:
-    return TOKENS_STORE.object_ids()
-
-
-def rows(identifiers: pa.Array | list[str]) -> np.ndarray:
-    found = pc.index_in(identifiers, value_set=object_ids())
+def rows(tokens: Cells, identifiers: pa.Array | list[str]) -> np.ndarray:
+    found = pc.index_in(identifiers, value_set=object_ids(tokens))
     if found.null_count:
         raise ValueError("unknown object_id")
     return found.to_numpy()
 
 
 @cache
-def observed(column: str) -> np.ndarray:
-    return pc.is_valid(TOKENS_STORE.cells(column)).to_numpy()
+def observed(tokens: Cells, column: str) -> np.ndarray:
+    return pc.is_valid(tokens.cells(column)).to_numpy()
 
 
 def galaxy_rows(store: Cells) -> Iterator[dict]:

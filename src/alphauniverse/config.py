@@ -8,6 +8,7 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal, get_args
 
+import fsspec
 import lance
 import numpy as np
 import pyarrow as pa
@@ -47,7 +48,7 @@ from aion.modalities import (
 from annotated_types import Predicate
 from lance.fragment import FragmentMetadata, write_fragments
 from pydantic import Field
-from safetensors.numpy import load_file, save_file
+from safetensors.numpy import load, save_file
 
 if TYPE_CHECKING:
     import torch
@@ -62,9 +63,6 @@ def device() -> torch.device:
     )
 
 
-DATASET_AUTHOR = "hanbangwu"
-DATASET_NAME = "alphauniverse-cosmos"
-DATASET_REVISION = "e250e43c35e63523ee3940c9543302c29ca56437"
 DATASET_LS_SUFFIX = "-mmu_legacysurvey_dr10_south_21"
 DATASET_HSC_SUFFIX = "-mmu_hsc_pdr3_dud_22.5"
 DATASET_DESI_SUFFIX = "-mmu_desi_edr_sv3"
@@ -304,8 +302,6 @@ AION_MODALITIES: dict[str, tuple[str, ...]] = {
     "ls_table": tuple(modality.token_key for modality, _ in LS_TABLE_VALUES),
     "hsc_table": tuple(modality.token_key for modality, _ in HSC_TABLE_VALUES),
 }
-INDEX_REPOSITORY = "hanbangwu/alphauniverse"
-INDEX_REVISION = "246db880706381e3123eb6364fa103f14f59c99e"
 PROBED_CLUSTERS = 16
 
 ARTIFACTS: dict[str, str] = {
@@ -402,11 +398,8 @@ PREDICTIONS = pa.schema(
 )
 
 
-BUILD_DIR = Path(os.environ.get("ALPHAUNIVERSE_DATA_DIR", "artifacts"))
-
-
-def artifact(role: str) -> Path:
-    return BUILD_DIR / f"{role}.{ARTIFACTS[role]}"
+def artifact(root: str, role: str) -> str:
+    return f"{root}/{role}.{ARTIFACTS[role]}"
 
 
 def tensor_array(values: np.ndarray) -> pa.Array:
@@ -431,12 +424,8 @@ def replacing(path: Path) -> Iterator[Path]:
     temporary.replace(path)
 
 
-def stored(role: str) -> bool:
-    return artifact(role).exists()
-
-
-def stored_table(role: str) -> lance.LanceDataset:
-    return lance.dataset(artifact(role))
+def stored_table(root: str, role: str) -> lance.LanceDataset:
+    return lance.dataset(artifact(root, role))
 
 
 class FragmentWriter:
@@ -464,8 +453,8 @@ class FragmentWriter:
 
 
 @contextmanager
-def table_writer(role: str, schema: pa.Schema) -> Iterator[FragmentWriter]:
-    with replacing(artifact(role)) as temporary:
+def table_writer(root: str, role: str, schema: pa.Schema) -> Iterator[FragmentWriter]:
+    with replacing(Path(artifact(root, role))) as temporary:
         writer = FragmentWriter(temporary, schema)
         yield writer
         writer.flush()
@@ -474,26 +463,27 @@ def table_writer(role: str, schema: pa.Schema) -> Iterator[FragmentWriter]:
         )
 
 
-def save_table(role: str, table: pa.Table | pa.RecordBatchReader) -> None:
-    with replacing(artifact(role)) as temporary:
+def save_table(root: str, role: str, table: pa.Table | pa.RecordBatchReader) -> None:
+    with replacing(Path(artifact(root, role))) as temporary:
         lance.write_dataset(table, temporary)
 
 
-def load_arrays(role: str) -> dict[str, np.ndarray]:
-    return load_file(artifact(role))
+def load_arrays(root: str, role: str) -> dict[str, np.ndarray]:
+    with fsspec.open(artifact(root, role)) as stored:
+        return load(stored.read())
 
 
-def save_arrays(role: str, arrays: dict[str, np.ndarray]) -> None:
-    with replacing(artifact(role)) as path:
+def save_arrays(root: str, role: str, arrays: dict[str, np.ndarray]) -> None:
+    with replacing(Path(artifact(root, role))) as path:
         save_file(
             {name: np.ascontiguousarray(value) for name, value in arrays.items()}, path
         )
 
 
 def galaxy_count() -> int:
-    from alphauniverse.encoding.store import TOKENS_STORE
+    from alphauniverse.data import data
 
-    return TOKENS_STORE.count()
+    return data().tokens.count()
 
 
 GalaxyIndex = Annotated[

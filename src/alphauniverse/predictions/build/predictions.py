@@ -1,6 +1,6 @@
 from collections.abc import Iterator
 from itertools import batched
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 import torch
@@ -19,8 +19,10 @@ from alphauniverse.config import (
     device,
 )
 from alphauniverse.encoding.build import encode
-from alphauniverse.encoding.store import TOKENS_STORE, galaxy_rows
-from alphauniverse.predictions.store import PREDICTIONS_STORE
+from alphauniverse.encoding.store import Cells, galaxy_rows
+
+if TYPE_CHECKING:
+    from alphauniverse.build import Build
 
 CHUNK = 128
 LEVELS = np.iinfo(np.uint8).max
@@ -176,7 +178,7 @@ class Moments:
     def __init__(self) -> None:
         self.count = 0
         self.total = np.zeros(MODALITY_INFO["tok_spectrum_desi"]["vocab_size"])
-        self.products = np.zeros(
+        self.build = np.zeros(
             (
                 MODALITY_INFO["tok_spectrum_desi"]["vocab_size"],
                 MODALITY_INFO["tok_spectrum_desi"]["vocab_size"],
@@ -187,11 +189,11 @@ class Moments:
         rows = probabilities.astype(np.float64)
         self.count += len(rows)
         self.total += rows.sum(axis=0)
-        self.products += rows.T @ rows
+        self.build += rows.T @ rows
 
     def basis(self) -> tuple[np.ndarray, np.ndarray]:
         mean = self.total / self.count
-        _, vectors = np.linalg.eigh(self.products / self.count - np.outer(mean, mean))
+        _, vectors = np.linalg.eigh(self.build / self.count - np.outer(mean, mean))
         return mean, vectors[:, ::-1][:, :SPECTRUM_TOKEN_RANK].T
 
 
@@ -210,15 +212,13 @@ def coefficients(
     )
 
 
-def rows(description: str) -> Iterator[dict]:
-    yield from tqdm(
-        galaxy_rows(TOKENS_STORE), total=TOKENS_STORE.count(), desc=description
-    )
+def rows(tokens: Cells, description: str) -> Iterator[dict]:
+    yield from tqdm(galaxy_rows(tokens), total=tokens.count(), desc=description)
 
 
-def bases() -> dict[str, tuple[np.ndarray, np.ndarray]]:
+def bases(tokens: Cells) -> dict[str, tuple[np.ndarray, np.ndarray]]:
     moments = {survey: Moments() for survey in SPECTRA}
-    for row in rows("spectrum token moments"):
+    for row in rows(tokens, "spectrum token moments"):
         predicted = predictions(inputs(row), SPECTRUM_TOKEN_TARGETS)
         for survey, key in SPECTRA.items():
             moments[survey].add(np.exp(predicted[key]))
@@ -250,11 +250,11 @@ def record(
     return values
 
 
-def generate_predictions() -> None:
-    fitted = bases()
-    PREDICTIONS_STORE.save_basis(fitted)
-    with PREDICTIONS_STORE.writer() as writer:
-        for chunk in batched(rows("predict"), PREDICTION_BATCH):
+def generate_predictions(build: "Build") -> None:
+    fitted = bases(build.tokens)
+    build.predictions.save_basis(fitted)
+    with build.predictions.writer() as writer:
+        for chunk in batched(rows(build.tokens, "predict"), PREDICTION_BATCH):
             writer.write(
                 [
                     record(row["object_id"], predictions(inputs(row), TARGETS), fitted)

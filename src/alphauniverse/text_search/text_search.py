@@ -109,37 +109,40 @@ class StoredTextVectors(Protocol):
 
 
 class TextVectorFiles:
+    def __init__(self, root: str) -> None:
+        self.root = root
+
     def vectors(self) -> np.ndarray:
         return tensor(
-            stored_table("text_vectors").to_table(columns=["vectors"]).column("vectors")
+            stored_table(self.root, "text_vectors")
+            .to_table(columns=["vectors"])
+            .column("vectors")
         )
 
     def query_mean(self) -> np.ndarray:
-        return load_arrays("text_query_mean")["query_mean"]
+        return load_arrays(self.root, "text_query_mean")["query_mean"]
 
     def save_vectors(self, object_ids: pa.Array, vectors: np.ndarray) -> None:
         save_table(
+            self.root,
             "text_vectors",
             pa.table({"object_id": object_ids, "vectors": tensor_array(vectors)}),
         )
 
     def save_query_mean(self, mean: np.ndarray) -> None:
-        save_arrays("text_query_mean", {"query_mean": mean})
-
-
-TEXT_VECTORS_STORE: StoredTextVectors = TextVectorFiles()
+        save_arrays(self.root, "text_query_mean", {"query_mean": mean})
 
 
 @cache
-def text_vectors() -> TextVectors:
-    modes = TEXT_VECTORS_STORE.vectors()
+def text_vectors(store: StoredTextVectors) -> TextVectors:
+    modes = store.vectors()
     vectors = torch.empty(len(modes), modes.shape[2])
     baseline = torch.zeros(modes.shape[1:])
     for start in range(0, len(modes), BATCH):
         rows = torch.from_numpy(np.array(modes[start : start + BATCH]))
         vectors[start : start + BATCH] = rows.sum(dim=1)
         baseline += rows.sum(dim=0)
-    query_mean = torch.from_numpy(TEXT_VECTORS_STORE.query_mean())
+    query_mean = torch.from_numpy(store.query_mean())
     return TextVectors(modes, vectors, baseline / len(modes), query_mean)
 
 
@@ -147,9 +150,11 @@ def query_directions(embedded: np.ndarray, mean: torch.Tensor) -> torch.Tensor:
     return F.normalize(torch.from_numpy(embedded) - mean, dim=-1)
 
 
-def text_search(query: TextQuery, embed: Callable[[str], np.ndarray]) -> TextResults:
+def text_search(
+    query: TextQuery, embed: Callable[[str], np.ndarray], store: StoredTextVectors
+) -> TextResults:
     with LOADING:
-        stored = text_vectors()
+        stored = text_vectors(store)
     embedded = embed(query.text)
     direction = query_directions(embedded, stored.query_mean)
     scores = stored.vectors @ direction

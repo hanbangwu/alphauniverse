@@ -8,7 +8,7 @@ from tqdm import tqdm
 
 from alphauniverse.config import AION_EMBEDDING_DIM, SEED
 from alphauniverse.encoding.build import encode
-from alphauniverse.predictions.store import PREDICTIONS_STORE, PredictionRows
+from alphauniverse.predictions.store import PredictionRows, Predictions
 from alphauniverse.search.store import VectorIndex
 
 CHUNK = 32
@@ -24,11 +24,13 @@ def embedding_tables(modalities: tuple[str, ...]) -> torch.Tensor:
 
 @torch.inference_mode()
 def every_galaxy(
-    vectors: Callable[[PredictionRows], torch.Tensor], shape: tuple[int, ...]
+    store: Predictions,
+    vectors: Callable[[PredictionRows], torch.Tensor],
+    shape: tuple[int, ...],
 ) -> np.ndarray:
-    found = np.empty((PREDICTIONS_STORE.count(), *shape), np.float16)
+    found = np.empty((store.count(), *shape), np.float16)
     start = 0
-    for batch in tqdm(PREDICTIONS_STORE.batches()):
+    for batch in tqdm(store.batches()):
         for offset in range(0, batch.num_rows, CHUNK):
             rows = batch.slice(offset, CHUNK)
             found[start : start + rows.num_rows] = vectors(rows).numpy(force=True)

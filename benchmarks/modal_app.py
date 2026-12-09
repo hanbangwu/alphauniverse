@@ -1,4 +1,4 @@
-"""Run the benchmarks on Modal against the artifacts on the volume.
+"""Run the benchmarks on Modal.
 
 ``modal run -m benchmarks.modal_app::speed`` runs asv on the checked-out repository,
 the CPU benchmarks on a copy of the website's serving machine and the embedding
@@ -21,10 +21,7 @@ app = modal.App("alphauniverse-benchmarks")
 
 REPOSITORY = "/repository"
 RESULTS = Path("results")
-VOLUME = {
-    "volumes": {CACHE_PATH: cache_volume},
-    "env": {"ALPHAUNIVERSE_DATA_DIR": f"{CACHE_PATH}/artifacts"},
-}
+VOLUME = {"volumes": {CACHE_PATH: cache_volume}}
 DATA = VOLUME | {
     "image": build_image.add_local_python_source("benchmarks", "modal_app"),
     "secrets": [
@@ -92,7 +89,8 @@ def asv(machine: str, benchmarks: str) -> dict[str, bytes]:
 
 
 @app.function(
-    **(SPEED | {"env": SPEED["env"] | SERVING_ENVIRONMENT}),
+    **SPEED,
+    env=SERVING_ENVIRONMENT,
     **SERVING,
     timeout=2 * 60 * 60,
 )

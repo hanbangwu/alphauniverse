@@ -14,12 +14,13 @@ from alphauniverse.config import (
     TOKEN_SURVEYS,
     ImageSurvey,
 )
-from alphauniverse.dataset.dataset import dataset
+from alphauniverse.data import data
 from alphauniverse.predictions.build import aion_predictions, observations
+from benchmarks.common import source
 
 
 def spectra(survey: str, galaxies: np.ndarray) -> pa.StructArray:
-    return observations.taken(dataset().data.column(TOKEN_SURVEYS[survey]), galaxies)
+    return observations.taken(source().data.column(TOKEN_SURVEYS[survey]), galaxies)
 
 
 def valid_samples(cells: pa.StructArray, row: int) -> tuple[np.ndarray, ...]:
@@ -41,9 +42,7 @@ def pixels(field: pa.ListArray, galaxies: int, bands: int) -> np.ndarray:
 
 def images(survey: ImageSurvey, galaxies: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     first = int(galaxies[0])
-    cells = observations.covering(
-        dataset().data.column(TOKEN_SURVEYS[survey]), galaxies
-    )
+    cells = observations.covering(source().data.column(TOKEN_SURVEYS[survey]), galaxies)
     found = np.flatnonzero(cells.is_valid().to_numpy(zero_copy_only=False))
     if not np.array_equal(found + first, galaxies):
         raise ValueError(f"{survey} images are not the galaxies observed in it")
@@ -87,7 +86,9 @@ def measured(
         kept = ivar > 0
         information = np.where(kept, ivar, 0)
     else:
-        flux, errors = observations.table_values(mode, galaxies)
+        flux, errors = observations.table_values(
+            data().tokens, source(), mode, galaxies
+        )
         kept = np.isfinite(flux) & (errors > 0)
         information = np.where(kept, errors, np.inf) ** -2.0
     values = np.where(kept, flux, 0).reshape(len(galaxies), -1)

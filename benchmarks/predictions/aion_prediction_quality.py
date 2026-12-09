@@ -21,15 +21,16 @@ from alphauniverse.config import (
     TABLE_MODES,
     device,
 )
-from alphauniverse.dataset.dataset import usable
-from alphauniverse.encoding.store import TOKENS_STORE
+from alphauniverse.data import data
 from alphauniverse.predictions.build import aion_predictions, observations
+from alphauniverse.source import usable
 from benchmarks.common import (
     commit,
     environment,
     every_aion_prediction,
     log_run,
     memory,
+    source,
 )
 from benchmarks.predictions import observations as benchmark_observations
 
@@ -53,7 +54,7 @@ def chunks(galaxies: np.ndarray) -> list[np.ndarray]:
 
 
 def own_codes(mode: str, galaxies: np.ndarray, first: int, count: int) -> np.ndarray:
-    cells = observations.taken(TOKENS_STORE.cells(MODE_SURVEYS[mode]), galaxies)
+    cells = observations.taken(data().tokens.cells(MODE_SURVEYS[mode]), galaxies)
     codes = pc.list_slice(cells, first, first + count).flatten().to_numpy()
     return codes.reshape(len(galaxies), count).astype(np.int64)
 
@@ -119,7 +120,7 @@ def image_quality(mode: str, survey: str) -> dict[str, Any]:
     radius = np.broadcast_to(
         np.hypot(rows - center, columns - center), stored.shape[1:]
     ).ravel()
-    galaxies = observations.observed(mode)
+    galaxies = observations.observed(data().tokens, mode)
     profile = Profile(RADII)
     chi2 = {model: np.empty(len(galaxies)) for model in MODELS}
     for start in tqdm(range(0, len(galaxies), BATCH), desc=mode):
@@ -159,7 +160,7 @@ def spectrum_quality(mode: str, survey: str) -> dict[str, Any]:
     stored = every_aion_prediction(mode)
     null = stored.mean(axis=0, dtype=np.float64)
     value, _, warning = REDSHIFT_COLUMNS[survey]
-    galaxies = observations.observed(mode)
+    galaxies = observations.observed(data().tokens, mode)
     profile = Profile(REST)
     chi2 = {model: np.full(len(galaxies), np.nan) for model in MODELS}
     snr = np.full(len(galaxies), np.nan)
@@ -174,7 +175,7 @@ def spectrum_quality(mode: str, survey: str) -> dict[str, Any]:
             ),
             "null": np.broadcast_to(null, (len(part), len(null))),
         }
-        for row, measured in enumerate(observations.redshift_rows(part)):
+        for row, measured in enumerate(observations.redshift_rows(source(), part)):
             wavelength, flux, ivar = benchmark_observations.valid_samples(spectra, row)
             if len(flux) < 2:
                 continue
@@ -198,8 +199,10 @@ def spectrum_quality(mode: str, survey: str) -> dict[str, Any]:
 
 
 def table_quality(mode: str) -> dict[str, Any]:
-    galaxies = observations.observed(mode)
-    measured, errors = observations.table_values(mode, galaxies)
+    galaxies = observations.observed(data().tokens, mode)
+    measured, errors = observations.table_values(
+        data().tokens, source(), mode, galaxies
+    )
     values = aion_predictions.bin_values(mode)
     first = (
         LegacySurveyImage.num_tokens

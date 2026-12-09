@@ -28,14 +28,13 @@ from alphauniverse.config import (
     ModeName,
     TokenMode,
 )
+from alphauniverse.data import data
 from alphauniverse.encoding.store import observed
 from alphauniverse.predictions.store import (
-    PREDICTIONS_STORE,
     PredictionRows,
-    basis,
     dense_image_tokens,
     distributions,
-    row,
+    fitted_basis,
     spectrum_token_coefficients,
     top_image_tokens,
 )
@@ -153,7 +152,7 @@ def image_token_overlaps(
 def spectrum_token_overlaps(
     rows: PredictionRows, survey: str, slots: slice | np.ndarray, query: np.ndarray
 ) -> np.ndarray:
-    _, _, mean_square, projected_mean = basis()[survey]
+    _, _, mean_square, projected_mean = fitted_basis(data().predictions)[survey]
     weights = projected_mean + query
     quantized = rows.spectrum_coefficients(survey)[:, slots]
     overlaps = (
@@ -192,7 +191,9 @@ def query_forms(
 
 
 def galaxy_forms(galaxy: int) -> dict[str, np.ndarray]:
-    return query_forms(row(galaxy), dict.fromkeys(MODES, slice(None)))
+    return query_forms(
+        data().predictions.take([galaxy]), dict.fromkeys(MODES, slice(None))
+    )
 
 
 def log_overlaps(
@@ -232,7 +233,7 @@ def cross_overlaps(
             yield chunk, overlaps.addcmul_(spread[chunk, :, None], totals).numpy()
         return
     survey = SPECTRUM_MODES[mode]
-    _, _, mean_square, projected_mean = basis()[survey]
+    _, _, mean_square, projected_mean = fitted_basis(data().predictions)[survey]
     quantized = rows.spectrum_coefficients(survey)
     offsets = rows.spectrum_offsets(survey)[..., None]
     steps = rows.spectrum_steps(survey)[..., None]
@@ -274,7 +275,7 @@ def basket_maps(
     peaks: dict[str, np.ndarray],
 ) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
     shown, positions = {}, {}
-    for mode, form in query_forms(row(galaxy), selected).items():
+    for mode, form in query_forms(data().predictions.take([galaxy]), selected).items():
         scale = np.exp(-peaks[mode])
         shown[mode] = np.empty((rows.num_rows, WIDTHS[mode]), np.float32)
         positions[mode] = np.empty((rows.num_rows, len(form)), np.int32)
@@ -286,7 +287,14 @@ def basket_maps(
 
 def slot_peaks(forms: dict[str, np.ndarray]) -> np.ndarray:
     return np.concatenate(
-        [np.log(distributions(mode, forms[mode]).max(axis=-1)) for mode in MODES]
+        [
+            np.log(
+                distributions(mode, forms[mode], fitted_basis(data().predictions)).max(
+                    axis=-1
+                )
+            )
+            for mode in MODES
+        ]
     )
 
 
@@ -305,7 +313,7 @@ def agreement_rows(rows: PredictionRows, forms: dict[str, np.ndarray]) -> np.nda
 def built(galaxy: int) -> Agreements:
     compute = partial(agreement_rows, forms=galaxy_forms(galaxy))
     values = np.concatenate(
-        [threaded(compute, slices(rows)) for rows in PREDICTIONS_STORE.batches()]
+        [threaded(compute, slices(rows)) for rows in data().predictions.batches()]
     )
     others = np.arange(len(values)) != galaxy
     means = (values.sum(axis=0, dtype=np.float64) - values[galaxy]) / others.sum()
@@ -363,7 +371,7 @@ def saliency(query: Selection) -> np.ndarray:
 
 
 def saliency_sample(galaxy: int) -> np.ndarray:
-    others = np.delete(np.arange(PREDICTIONS_STORE.count()), galaxy)
+    others = np.delete(np.arange(data().predictions.count()), galaxy)
     return np.random.default_rng(galaxy).choice(
         others, min(SALIENCY_SAMPLE, len(others)), replace=False
     )
@@ -373,7 +381,7 @@ def saliency_sample(galaxy: int) -> np.ndarray:
 def sampled(galaxy: int, anywhere: frozenset[str]) -> Agreements:
     with BUILDING:
         forms = galaxy_forms(galaxy)
-        parts = slices(PREDICTIONS_STORE.take(saliency_sample(galaxy)))
+        parts = slices(data().predictions.take(saliency_sample(galaxy)))
         values = threaded(partial(agreement_rows, forms=forms), parts).astype(
             np.float64
         )
@@ -413,7 +421,7 @@ def predicted(modes: Iterable[str], galaxies: np.ndarray) -> list[list[str]]:
         [
             column
             for column in OBSERVATIONS
-            if column in needed and not observed(column)[galaxy]
+            if column in needed and not observed(data().tokens, column)[galaxy]
         ]
         for galaxy in galaxies.tolist()
     ]
@@ -425,5 +433,5 @@ def ranked(
     order = np.argsort(-scored, kind="stable")
     kept = order != galaxy
     for column in {OBSERVED_IN[mode] for mode in required}:
-        kept &= observed(column)[order]
+        kept &= observed(data().tokens, column)[order]
     return np.concatenate(([galaxy], order[kept][:matches]))

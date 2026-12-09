@@ -15,11 +15,15 @@ from itertools import cycle
 import numpy as np
 
 from alphauniverse.config import SEED, WEMM_DIM
+from alphauniverse.data import data
 from alphauniverse.text_search.build.text_regression import generic_queries
 from alphauniverse.text_search.text_search import TextQuery, embed_query, text_search
 
 QUERIES = 30
-LOAD = "from alphauniverse.text_search.text_search import text_model, text_vectors"
+LOAD = (
+    "from alphauniverse.data import data\n"
+    "from alphauniverse.text_search.text_search import text_model, text_vectors"
+)
 
 
 def timeraw_text_model() -> tuple[str, str]:
@@ -27,7 +31,7 @@ def timeraw_text_model() -> tuple[str, str]:
 
 
 def timeraw_text_vectors() -> tuple[str, str]:
-    return "text_vectors()", LOAD
+    return "text_vectors(data().text_vectors)", LOAD
 
 
 @cache
@@ -48,7 +52,7 @@ def directions() -> Iterator[np.ndarray]:
         .standard_normal((QUERIES + 1, WEMM_DIM))
         .astype(np.float32)
     )
-    text_search(TextQuery(text="a galaxy"), lambda _: chosen[0])
+    text_search(TextQuery(text="a galaxy"), lambda _: chosen[0], data().text_vectors)
     return cycle(chosen[1:])
 
 
@@ -66,4 +70,6 @@ class TextRanking:
 
     def time_rank(self) -> None:
         direction = next(self.directions)
-        text_search(TextQuery(text="a galaxy"), lambda _: direction)
+        text_search(
+            TextQuery(text="a galaxy"), lambda _: direction, data().text_vectors
+        )

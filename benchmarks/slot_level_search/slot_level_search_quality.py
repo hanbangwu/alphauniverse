@@ -13,6 +13,7 @@ from alphauniverse.config import (
     HSC_TABLE_COLUMNS,
     LS_TABLE_COLUMNS,
 )
+from alphauniverse.data import data
 from alphauniverse.encoding import store as encoding
 from alphauniverse.search import pql, slot_level_search
 from benchmarks.common import (
@@ -51,7 +52,7 @@ def selections(galaxy: int, rng: np.random.Generator) -> dict[str, pql.Query]:
             ),
         ),
     }
-    if encoding.observed("hsc")[galaxy]:
+    if encoding.observed(data().tokens, "hsc")[galaxy]:
         chosen = pql.TABLE_SLOTS.index(("hsc_table", 0)) + rng.choice(
             len(HSC_TABLE_COLUMNS), TABLE_VALUES, replace=False
         )

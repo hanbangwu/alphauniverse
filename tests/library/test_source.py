@@ -16,8 +16,7 @@ from alphauniverse.config import (
     REDSHIFT_LIMIT,
     TOKEN_SURVEYS,
 )
-from alphauniverse.dataset import dataset as dataset_module
-from alphauniverse.dataset.dataset import (
+from alphauniverse.source import (
     color,
     image,
     predicted_image,
@@ -68,9 +67,7 @@ def test_samples_drop_padding_and_blank_masked_flux() -> None:
     assert kept["flux"].dtype == np.float32
 
 
-def test_ls_images_color_their_flux_as_predicted_images_do(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_ls_images_color_their_flux_as_predicted_images_do() -> None:
     """Observed and predicted Legacy Survey images are colored the same way."""
     size = MODALITY_INFO["tok_image"]["input_size"]
     flux = np.random.default_rng(0).uniform(0, 0.5, (4, size, size))
@@ -79,14 +76,13 @@ def test_ls_images_color_their_flux_as_predicted_images_do(
     rows = Dataset.from_dict(
         {TOKEN_SURVEYS["ls"]: [{"band": bands, "flux": flux.tolist()}]}
     )
-    monkeypatch.setattr(dataset_module, "dataset", lambda: rows)
 
-    assert image(0, "ls") == predicted_image(flux, "ls")
+    assert image(rows, 0, "ls") == predicted_image(flux, "ls")
 
 
 @pytest.mark.parametrize(("band", "channel"), [("g", 2), ("r", 1), ("i", 1), ("z", 0)])
 def test_hsc_images_color_each_filter_in_place_in_the_center_crop(
-    monkeypatch: pytest.MonkeyPatch, band: str, channel: int
+    band: str, channel: int
 ) -> None:
     """HSC images keep each filter's color and pixel position through the center crop."""
     bands = [name.lower() for name in HSC_BANDS]
@@ -102,10 +98,9 @@ def test_hsc_images_color_each_filter_in_place_in_the_center_crop(
     rows = Dataset.from_dict(
         {TOKEN_SURVEYS["hsc"]: [None, {"band": bands, "flux": flux.tolist()}]}
     )
-    monkeypatch.setattr(dataset_module, "dataset", lambda: rows)
 
-    assert image(0, "hsc") is None
-    with Image.open(BytesIO(image(1, "hsc"))) as png:
+    assert image(rows, 0, "hsc") is None
+    with Image.open(BytesIO(image(rows, 1, "hsc"))) as png:
         pixels = np.asarray(png.convert("RGB"))
     assert pixels.shape == (
         MODALITY_INFO["tok_image"]["input_size"],

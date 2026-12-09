@@ -13,13 +13,13 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import wandb
 from aion.modalities import DESISpectrum, LegacySurveyImage
+from datasets import Dataset
 from threadpoolctl import threadpool_info
 
 from alphauniverse.config import (
     AION_SPECTRUM_ORIGIN,
     AION_SPECTRUM_PIXEL,
     DATASET_DESI_SUFFIX,
-    DATASET_REVISION,
     DATASET_SDSS_SUFFIX,
     SPECTRUM_MODES,
     TOKEN_SURVEYS,
@@ -29,10 +29,10 @@ from alphauniverse.config import (
     SpectrumSurvey,
     galaxy_count,
 )
-from alphauniverse.dataset.dataset import dataset, samples
-from alphauniverse.encoding import store as encoding
-from alphauniverse.predictions.store import AION_PREDICTIONS_STORE
+from alphauniverse.data import data, hugging_face_root
+from alphauniverse.encoding.store import observed
 from alphauniverse.search import pql
+from alphauniverse.source import samples, source_dataset
 
 AION_SPECTRUM_TOKEN_WIDTH = 32 * AION_SPECTRUM_PIXEL
 IMAGE_TOKENS = 4
@@ -57,12 +57,12 @@ def queries(count: int, image_token_count: int, matches: int) -> list[pql.Query]
 
 
 def every_aion_prediction(mode: str) -> np.ndarray:
-    return AION_PREDICTIONS_STORE.prediction(mode, np.arange(galaxy_count()))
+    return data().aion_predictions.prediction(mode, np.arange(galaxy_count()))
 
 
 def with_spectrum() -> np.ndarray:
     return np.logical_or.reduce(
-        [encoding.observed(survey) for survey in SPECTRUM_MODES.values()]
+        [observed(data().tokens, survey) for survey in SPECTRUM_MODES.values()]
     )
 
 
@@ -70,13 +70,18 @@ def spectrum_query(galaxy: int, slots: tuple[int, ...]) -> pql.Query:
     survey = next(
         survey
         for survey in SPECTRUM_MODES.values()
-        if encoding.observed(survey)[galaxy]
+        if observed(data().tokens, survey)[galaxy]
     )
     return pql.Query(galaxy=galaxy, **{f"{survey}_spectrum": slots})
 
 
+def source() -> Dataset:
+    """The dataset the data products were built from, ``ALPHAUNIVERSE_SOURCE_REPO``."""
+    return source_dataset(os.environ["ALPHAUNIVERSE_SOURCE_REPO"])
+
+
 def redshifts() -> np.ndarray:
-    columns = dataset().data
+    columns = source().data
     return (
         pc.coalesce(
             columns.column(f"Z{DATASET_DESI_SUFFIX}"),
@@ -88,7 +93,7 @@ def redshifts() -> np.ndarray:
 
 
 def spectrum(galaxy: int, survey: SpectrumSurvey) -> pa.Table | None:
-    cell = dataset().data.column(TOKEN_SURVEYS[survey])[galaxy]
+    cell = source().data.column(TOKEN_SURVEYS[survey])[galaxy]
     if not cell.is_valid:
         return None
     return pa.table(samples(cell))
@@ -160,7 +165,7 @@ def log_run(name: str, checkout: str, measured: dict[str, Any]) -> None:
         project=WANDB_PROJECT,
         job_type=name,
         tags=["benchmark"],
-        group=DATASET_REVISION,
+        group=hugging_face_root(),
         mode=WANDB_MODE,
         config={"commit": checkout},
     ) as run:
