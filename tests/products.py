@@ -1,8 +1,7 @@
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from itertools import batched
-from types import SimpleNamespace
 from typing import NamedTuple
 
 import numpy as np
@@ -194,10 +193,9 @@ class FakePredictions:
     def count(self) -> int:
         return self.rows.num_rows
 
-    def batches(self) -> list[ArrayRows]:
-        return [
-            self.rows.slice(start, BATCH) for start in range(0, self.count(), BATCH)
-        ]
+    def batches(self) -> Iterator[ArrayRows]:
+        for start in range(0, self.count(), BATCH):
+            yield self.rows.slice(start, BATCH)
 
     def take(self, galaxies: ArrayLike) -> ArrayRows:
         return self.rows.taken(np.asarray(galaxies))
@@ -327,18 +325,19 @@ class FakeIndex:
 
     def menus(self, modality: str, clusters: list[int]) -> pa.Table:
         return pa.Table.from_batches(
-            [self.batches[modality][cluster] for cluster in clusters], self.schema
+            [self.batches[modality][cluster] for cluster in sorted(set(clusters))],
+            self.schema,
         )
 
     def save_master_menu(self, arrays: dict[str, np.ndarray]) -> None:
         self.arrays = arrays
 
-    @contextmanager
-    def menu_writer(self, modality: str) -> Iterator[search_store.MenuBatches]:
-        self.batches[modality] = []
-        yield search_store.MenuBatches(
-            SimpleNamespace(write_batch=self.batches[modality].append), self.schema
-        )
+    def save_menus(
+        self, modality: str, clusters: Iterable[dict[str, np.ndarray]]
+    ) -> None:
+        self.batches[modality] = [
+            search_store.menu_batch(self.schema, columns) for columns in clusters
+        ]
 
 
 class Fakes(NamedTuple):

@@ -20,6 +20,7 @@ dependencies = [
     "pillow>=10.1.0",
     "polymathic-aion[torch]>=0.0.1",
     "pyarrow>=26.0.0",
+    "pylance>=15.0.0",
     "pydantic>=2.5.0",
     "safetensors>=0.4.0",
     "tokenizers>=0.15.2",

@@ -110,7 +110,9 @@ class StoredTextVectors(Protocol):
 
 class TextVectorFiles:
     def vectors(self) -> np.ndarray:
-        return tensor(stored_table("text_vectors").to_table().column("vectors"))
+        return tensor(
+            stored_table("text_vectors").to_table(columns=["vectors"]).column("vectors")
+        )
 
     def query_mean(self) -> np.ndarray:
         return load_arrays("text_query_mean")["query_mean"]

@@ -8,6 +8,7 @@ import pytest
 from alphauniverse import config
 from alphauniverse.config import GRAM_NAMES, MODES, TEXT_VIEWS, WEMM_DIM
 from alphauniverse.encoding.store import CellFiles
+from alphauniverse.predictions import store as predictions_store
 from alphauniverse.predictions.build.embeddings import (
     JointEmbeddingFiles,
     TokenEmbeddingFiles,
@@ -73,13 +74,16 @@ def test_stored_cells_read_back_as_written() -> None:
         assert [cell is not None for cell in found] == present
 
 
-def test_stored_predictions_read_back_as_written_in_batches_and_any_order() -> None:
+def test_stored_predictions_read_back_as_written_in_batches_and_any_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Every accessor gives the written values and dtypes, whole, in batches, taken in any order and sliced."""
+    monkeypatch.setattr(predictions_store, "PREDICTION_BATCH", 4)
     records = write_predictions(GALAXIES)
     expected = ArrayRows.from_records(records)
     stored = PredictionFiles()
 
-    batches = stored.batches()
+    batches = list(stored.batches())
     galaxies = np.array([4, 0, 5, 2])
 
     assert stored.count() == GALAXIES
@@ -167,7 +171,7 @@ def test_per_galaxy_tables_read_back_as_written() -> None:
 
 
 def test_an_index_reads_back_only_the_clusters_asked_for(build_dir: Path) -> None:
-    """The master menu reads back as written, and menus read back the named clusters, in the order named, as the fake holds them."""
+    """The master menu reads back as written, and menus read back the named clusters, in cluster order, as the fake holds them."""
     rng = np.random.default_rng(0)
     arrays = {"tok_z_centroids": rng.random((3, 768)).astype(np.float16)}
     clusters = [
@@ -182,9 +186,7 @@ def test_an_index_reads_back_only_the_clusters_asked_for(build_dir: Path) -> Non
     fake = FakeIndex(SLOT_MENU)
     for index in (stored, fake):
         index.save_master_menu(arrays)
-        with index.menu_writer("tok_z") as writer:
-            for cluster in clusters:
-                writer.write(cluster)
+        index.save_menus("tok_z", clusters)
 
     found = stored.master_menu()
     assert found.keys() == arrays.keys()

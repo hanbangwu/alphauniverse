@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import os
+import shutil
 from collections.abc import Iterator
 from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal, get_args
 
+import lance
 import numpy as np
 import pyarrow as pa
-import pyarrow.dataset as ds
 from aion.fourm.modality_info import MODALITY_INFO
 from aion.modalities import (
     HSCAG,
@@ -44,7 +45,7 @@ from aion.modalities import (
     Z,
 )
 from annotated_types import Predicate
-from pyarrow.fs import LocalFileSystem
+from lance.fragment import FragmentMetadata, write_fragments
 from pydantic import Field
 from safetensors.numpy import load_file, save_file
 
@@ -304,27 +305,27 @@ AION_MODALITIES: dict[str, tuple[str, ...]] = {
     "hsc_table": tuple(modality.token_key for modality, _ in HSC_TABLE_VALUES),
 }
 INDEX_REPOSITORY = "hanbangwu/alphauniverse"
-INDEX_REVISION = "35f8e07ce3d4036bf81528974a0742c310fbf80f"
+INDEX_REVISION = "246db880706381e3123eb6364fa103f14f59c99e"
 PROBED_CLUSTERS = 16
 
 ARTIFACTS: dict[str, str] = {
-    "encoded": "arrow",
-    "tokens": "arrow",
-    "text_views": "arrow",
-    "text_views_held_out": "arrow",
+    "encoded": "lance",
+    "tokens": "lance",
+    "text_views": "lance",
+    "text_views_held_out": "lance",
     "text_bases": "safetensors",
     "text_regression": "safetensors",
-    "text_vectors": "arrow",
+    "text_vectors": "lance",
     "text_query_mean": "safetensors",
-    "probabilities": "arrow",
+    "probabilities": "lance",
     "probability_basis": "safetensors",
     **{f"token_gram_{name}": "safetensors" for name in GRAM_NAMES},
     **{f"token_embedding_{name}": "safetensors" for name in GRAM_NAMES},
-    **{f"aion_prediction_{mode}": "arrow" for mode in MODES},
-    "joint_embedding": "arrow",
+    **{f"aion_prediction_{mode}": "lance" for mode in MODES},
+    "joint_embedding": "lance",
     "slot_master_menu": "safetensors",
     **{
-        f"{index}_menus_{key}": "arrow"
+        f"{index}_menus_{key}": "lance"
         for index in ("slot", "whole_mode")
         for keys in AION_MODALITIES.values()
         for key in keys
@@ -332,6 +333,8 @@ ARTIFACTS: dict[str, str] = {
     "whole_mode_master_menu": "safetensors",
 }
 
+PREDICTION_BATCH = 256
+FRAGMENT_BYTES = 1 << 30
 PREDICTIONS = pa.schema(
     [
         pa.field("object_id", pa.string(), nullable=False),
@@ -402,9 +405,8 @@ PREDICTIONS = pa.schema(
 BUILD_DIR = Path(os.environ.get("ALPHAUNIVERSE_DATA_DIR", "artifacts"))
 
 
-def artifact(role: str, part: int | None = None) -> Path:
-    path = BUILD_DIR / f"{role}.{ARTIFACTS[role]}"
-    return path if part is None else path / f"part-{part:05d}.arrow"
+def artifact(role: str) -> Path:
+    return BUILD_DIR / f"{role}.{ARTIFACTS[role]}"
 
 
 def tensor_array(values: np.ndarray) -> pa.Array:
@@ -420,36 +422,61 @@ def tensor(column: pa.ChunkedArray) -> np.ndarray:
 
 @contextmanager
 def replacing(path: Path) -> Iterator[Path]:
+    """Write to a hidden sibling, which replaces ``path`` once written in full."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}")
+    shutil.rmtree(temporary, ignore_errors=True)
     yield temporary
+    shutil.rmtree(path, ignore_errors=True)
     temporary.replace(path)
 
 
-def stored(role: str, part: int | None = None) -> bool:
-    return artifact(role, part).exists()
+def stored(role: str) -> bool:
+    return artifact(role).exists()
 
 
-def stored_table(role: str, part: int | None = None) -> ds.Dataset:
-    return ds.dataset(
-        artifact(role, part), format="arrow", filesystem=LocalFileSystem(use_mmap=True)
-    )
+def stored_table(role: str) -> lance.LanceDataset:
+    return lance.dataset(artifact(role))
+
+
+class FragmentWriter:
+    """Writes batches as fragments of ``FRAGMENT_BYTES`` or more, committed together on exit."""
+
+    def __init__(self, path: Path, schema: pa.Schema) -> None:
+        self.path, self.schema = path, schema
+        self.batches: list[pa.RecordBatch] = []
+        self.buffered = 0
+        self.fragments: list[FragmentMetadata] = []
+
+    def write_batch(self, batch: pa.RecordBatch) -> None:
+        self.batches.append(batch)
+        self.buffered += batch.nbytes
+        if self.buffered >= FRAGMENT_BYTES:
+            self.flush()
+
+    def flush(self) -> None:
+        if self.batches:
+            table = pa.Table.from_batches(self.batches, self.schema)
+            self.fragments += write_fragments(
+                table, self.path, self.schema, mode="create"
+            )
+            self.batches, self.buffered = [], 0
 
 
 @contextmanager
-def table_writer(
-    role: str, schema: pa.Schema, part: int | None = None
-) -> Iterator[pa.ipc.RecordBatchFileWriter]:
-    with (
-        replacing(artifact(role, part)) as temporary,
-        pa.ipc.new_file(temporary, schema) as writer,
-    ):
+def table_writer(role: str, schema: pa.Schema) -> Iterator[FragmentWriter]:
+    with replacing(artifact(role)) as temporary:
+        writer = FragmentWriter(temporary, schema)
         yield writer
+        writer.flush()
+        lance.LanceDataset.commit(
+            temporary, lance.LanceOperation.Overwrite(schema, writer.fragments)
+        )
 
 
-def save_table(role: str, table: pa.Table, part: int | None = None) -> None:
-    with table_writer(role, table.schema, part) as writer:
-        writer.write_table(table)
+def save_table(role: str, table: pa.Table | pa.RecordBatchReader) -> None:
+    with replacing(artifact(role)) as temporary:
+        lance.write_dataset(table, temporary)
 
 
 def load_arrays(role: str) -> dict[str, np.ndarray]:

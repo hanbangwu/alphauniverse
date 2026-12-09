@@ -303,8 +303,9 @@ def agreement_rows(rows: PredictionRows, forms: dict[str, np.ndarray]) -> np.nda
 
 
 def built(galaxy: int) -> Agreements:
-    values = threaded(
-        partial(agreement_rows, forms=galaxy_forms(galaxy)), PREDICTIONS_STORE.batches()
+    compute = partial(agreement_rows, forms=galaxy_forms(galaxy))
+    values = np.concatenate(
+        [threaded(compute, slices(rows)) for rows in PREDICTIONS_STORE.batches()]
     )
     others = np.arange(len(values)) != galaxy
     means = (values.sum(axis=0, dtype=np.float64) - values[galaxy]) / others.sum()

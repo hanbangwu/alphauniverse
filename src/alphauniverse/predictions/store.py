@@ -3,6 +3,7 @@ from contextlib import AbstractContextManager, ExitStack, contextmanager
 from functools import cache, cached_property
 from typing import Protocol
 
+import lance
 import numpy as np
 import pyarrow as pa
 from aion.fourm.modality_info import MODALITY_INFO
@@ -13,11 +14,13 @@ from safetensors.numpy import load_file
 from alphauniverse.config import (
     KEPT,
     MODES,
+    PREDICTION_BATCH,
     PREDICTIONS,
     SPECTRUM_MODES,
     SPECTRUM_TOKEN_RANK,
     TABLE_MODES,
     TOP_CODES,
+    FragmentWriter,
     artifact,
     save_arrays,
     stored_table,
@@ -77,8 +80,8 @@ class Predictions(Protocol):
 
     def count(self) -> int: ...
 
-    def batches(self) -> list[PredictionRows]:
-        """Every galaxy, in the batches the predictions were written in."""
+    def batches(self) -> Iterator[PredictionRows]:
+        """Every galaxy, in batches of ``config.PREDICTION_BATCH``, read as iterated."""
         ...
 
     def take(self, galaxies: ArrayLike) -> PredictionRows:
@@ -102,35 +105,27 @@ class Predictions(Protocol):
 
 
 class ArrowRows:
-    def __init__(
-        self, source: pa.Table | pa.RecordBatch, galaxies: np.ndarray | None = None
-    ) -> None:
-        self.source, self.galaxies = source, galaxies
+    def __init__(self, source: pa.Table | pa.RecordBatch) -> None:
+        self.source = source
 
     @property
     def num_rows(self) -> int:
-        return self.source.num_rows if self.galaxies is None else len(self.galaxies)
+        return self.source.num_rows
 
     def slice(self, start: int, length: int) -> "ArrowRows":
-        if self.galaxies is None:
-            return ArrowRows(self.source.slice(start, length))
-        return ArrowRows(self.source, self.galaxies[start : start + length])
+        return ArrowRows(self.source.slice(start, length))
 
-    def field(self, name: str, *shape: int) -> np.ndarray:
+    def column(self, name: str) -> pa.Array:
         column = self.source.column(name)
-        if self.galaxies is not None:
-            column = column.take(self.galaxies)
-        if isinstance(column, pa.ChunkedArray):
-            column = column.combine_chunks()
-        return column.flatten().to_numpy().reshape(self.num_rows, *shape)
-
-    def object_ids(self) -> pa.Array:
-        column = self.source.column("object_id")
-        if self.galaxies is not None:
-            column = column.take(self.galaxies)
         return (
             column.combine_chunks() if isinstance(column, pa.ChunkedArray) else column
         )
+
+    def field(self, name: str, *shape: int) -> np.ndarray:
+        return self.column(name).flatten().to_numpy().reshape(self.num_rows, *shape)
+
+    def object_ids(self) -> pa.Array:
+        return self.column("object_id")
 
     def image_codes(self, survey: str) -> np.ndarray:
         return self.field(f"{survey}_codes", LegacySurveyImage.num_tokens, KEPT)
@@ -185,7 +180,7 @@ def prediction_batch(records: list[dict[str, np.ndarray]]) -> pa.RecordBatch:
 
 
 class BatchWriter:
-    def __init__(self, writer: pa.ipc.RecordBatchFileWriter) -> None:
+    def __init__(self, writer: FragmentWriter) -> None:
         self.writer = writer
 
     def write(self, records: list[dict[str, np.ndarray]]) -> None:
@@ -194,21 +189,22 @@ class BatchWriter:
 
 class PredictionFiles:
     @cached_property
-    def table(self) -> pa.Table:
-        return stored_table("probabilities").to_table()
+    def dataset(self) -> lance.LanceDataset:
+        return stored_table("probabilities")
 
     @cached_property
     def bases(self) -> dict[str, np.ndarray]:
         return load_file(artifact("probability_basis"))
 
     def count(self) -> int:
-        return self.table.num_rows
+        return self.dataset.count_rows()
 
-    def batches(self) -> list[PredictionRows]:
-        return [ArrowRows(batch) for batch in self.table.to_batches()]
+    def batches(self) -> Iterator[PredictionRows]:
+        for batch in self.dataset.to_batches(batch_size=PREDICTION_BATCH):
+            yield ArrowRows(batch)
 
     def take(self, galaxies: ArrayLike) -> PredictionRows:
-        return ArrowRows(self.table, np.asarray(galaxies))
+        return ArrowRows(self.dataset.take(np.asarray(galaxies)))
 
     def basis(self, survey: str) -> tuple[np.ndarray, np.ndarray]:
         return self.bases[f"{survey}_mean"], self.bases[f"{survey}_directions"]
@@ -266,16 +262,12 @@ class ModeWriters:
 
 class AionPredictionFiles:
     @cached_property
-    def columns(self) -> dict[str, pa.ChunkedArray]:
-        return {
-            mode: stored_table(f"aion_prediction_{mode}")
-            .to_table()
-            .column("prediction")
-            for mode in MODES
-        }
+    def datasets(self) -> dict[str, lance.LanceDataset]:
+        return {mode: stored_table(f"aion_prediction_{mode}") for mode in MODES}
 
     def prediction(self, mode: str, galaxies: ArrayLike) -> np.ndarray:
-        return tensor(self.columns[mode].take(galaxies))
+        found = self.datasets[mode].take(np.asarray(galaxies), columns=["prediction"])
+        return tensor(found.column("prediction"))
 
     @contextmanager
     def writer(self) -> Iterator[AionPredictionWriter]:

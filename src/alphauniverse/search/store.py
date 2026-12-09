@@ -1,8 +1,9 @@
-from collections.abc import Iterator, Sequence
-from contextlib import AbstractContextManager, contextmanager
+from collections.abc import Iterable, Sequence
+from functools import cache
 from typing import Protocol
 
 import fsspec
+import lance
 import numpy as np
 import pyarrow as pa
 from safetensors.numpy import load
@@ -12,7 +13,8 @@ from alphauniverse.config import (
     INDEX_REPOSITORY,
     INDEX_REVISION,
     save_arrays,
-    table_writer,
+    save_table,
+    stored_table,
     tensor_array,
 )
 
@@ -21,20 +23,33 @@ SLOT_MENU = pa.schema(
     [pa.field("galaxy", pa.int32()), pa.field("slot", pa.int16()), VECTOR]
 )
 WHOLE_MODE_MENU = pa.schema([pa.field("galaxy", pa.int32()), VECTOR])
+CLUSTER = pa.field("cluster", pa.int32(), nullable=False)
 
 
-class MenuWriter(Protocol):
-    def write(self, columns: dict[str, np.ndarray]) -> None:
-        """Write one cluster: each field of the index's schema mapped to its values."""
-        ...
+def menu_batch(schema: pa.Schema, columns: dict[str, np.ndarray]) -> pa.RecordBatch:
+    """One cluster's rows: each field of ``schema`` mapped to its values."""
+    return pa.record_batch(
+        [
+            tensor_array(columns[field.name])
+            if field == VECTOR
+            else pa.array(columns[field.name], field.type)
+            for field in schema
+        ],
+        schema=schema,
+    )
+
+
+@cache
+def opened(uri: str) -> lance.LanceDataset:
+    return lance.dataset(uri)
 
 
 class VectorIndex(Protocol):
     """An inverted file index of vectors for each AION modality.
 
     The master menu holds ``<modality>_centroids`` (clusters × 768, ``float16``)
-    and any other arrays the index needs. A modality's menus hold one record
-    batch per cluster, in cluster order.
+    and any other arrays the index needs. A modality's menus hold its rows in
+    cluster order, each with its cluster under ``cluster``.
     """
 
     def master_menu(self) -> dict[str, np.ndarray]: ...
@@ -45,27 +60,11 @@ class VectorIndex(Protocol):
 
     def save_master_menu(self, arrays: dict[str, np.ndarray]) -> None: ...
 
-    def menu_writer(self, modality: str) -> AbstractContextManager[MenuWriter]:
-        """Write a modality's menus, one cluster at a time, in cluster order."""
+    def save_menus(
+        self, modality: str, clusters: Iterable[dict[str, np.ndarray]]
+    ) -> None:
+        """Write a modality's menus: each cluster's columns, in cluster order."""
         ...
-
-
-class MenuBatches:
-    def __init__(self, writer: pa.ipc.RecordBatchFileWriter, schema: pa.Schema):
-        self.writer, self.schema = writer, schema
-
-    def write(self, columns: dict[str, np.ndarray]) -> None:
-        self.writer.write_batch(
-            pa.record_batch(
-                [
-                    tensor_array(columns[field.name])
-                    if field == VECTOR
-                    else pa.array(columns[field.name], field.type)
-                    for field in self.schema
-                ],
-                schema=self.schema,
-            )
-        )
 
 
 class IndexFiles:
@@ -77,21 +76,30 @@ class IndexFiles:
             return load(stored.read())
 
     def menus(self, modality: str, clusters: Sequence[int]) -> pa.Table:
-        with fsspec.open(
-            f"{self.root}/{self.name}_menus_{modality}.arrow", cache_type="none"
-        ) as stored:
-            reader = pa.ipc.open_file(stored)
-            return pa.Table.from_batches(
-                [reader.get_batch(cluster) for cluster in clusters], self.schema
-            )
+        return opened(f"{self.root}/{self.name}_menus_{modality}.lance").to_table(
+            columns=self.schema.names,
+            filter=f"cluster IN ({', '.join(map(str, clusters))})",
+        )
 
     def save_master_menu(self, arrays: dict[str, np.ndarray]) -> None:
         save_arrays(f"{self.name}_master_menu", arrays)
 
-    @contextmanager
-    def menu_writer(self, modality: str) -> Iterator[MenuWriter]:
-        with table_writer(f"{self.name}_menus_{modality}", self.schema) as writer:
-            yield MenuBatches(writer, self.schema)
+    def save_menus(
+        self, modality: str, clusters: Iterable[dict[str, np.ndarray]]
+    ) -> None:
+        batches = (
+            menu_batch(self.schema, columns).append_column(
+                CLUSTER,
+                pa.array(np.full(len(columns["galaxy"]), cluster), CLUSTER.type),
+            )
+            for cluster, columns in enumerate(clusters)
+        )
+        role = f"{self.name}_menus_{modality}"
+        save_table(
+            role,
+            pa.RecordBatchReader.from_batches(self.schema.append(CLUSTER), batches),
+        )
+        stored_table(role).create_scalar_index("cluster", "BTREE")
 
 
 INDEX_ROOT = f"hf://datasets/{INDEX_REPOSITORY}@{INDEX_REVISION}"

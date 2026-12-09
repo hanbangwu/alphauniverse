@@ -52,7 +52,11 @@ class JointEmbedding(Protocol):
 
 class JointEmbeddingFiles:
     def embedding(self) -> np.ndarray:
-        return tensor(stored_table("joint_embedding").to_table().column("embedding"))
+        return tensor(
+            stored_table("joint_embedding")
+            .to_table(columns=["embedding"])
+            .column("embedding")
+        )
 
     def save(self, object_ids: pa.Array, embedding: np.ndarray) -> None:
         save_table(

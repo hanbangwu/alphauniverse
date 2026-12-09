@@ -29,15 +29,6 @@ Text artifacts are not keyed by text model: after changing ``WEMM``, move ``text
 
 ``generate_artifacts`` writes to the volume production serves from. To build into the ``dev`` Modal environment instead, which has its own app, volume and secrets, add ``--env dev`` after ``modal run``.
 
-Convert artifacts to Arrow and safetensors
-------------------------------------------
-
-Artifacts built before the switch from NumPy, Parquet and ``torch.save`` files are rewritten on a volume by ``scripts/convert_artifacts.py``, without recomputing anything; it skips artifacts already converted and keeps the old files, so the deployed app keeps reading them until the next deploy:
-
-.. code-block:: sh
-
-   uv run modal run --env dev -m scripts.convert_artifacts
-
 Run the tests and linters
 -------------------------
 

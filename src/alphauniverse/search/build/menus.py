@@ -56,7 +56,7 @@ def write_menus(
     directions: np.ndarray,
     columns: dict[str, np.ndarray],
 ) -> np.ndarray:
-    """Cluster unit ``directions`` and write ``columns``' rows, one batch per cluster.
+    """Cluster unit ``directions`` and write ``columns``' rows, in cluster order.
 
     Returns the centroids, ``float16``.
     """
@@ -69,7 +69,11 @@ def write_menus(
     )
     order = np.argsort(labels, kind="stable")
     bounds = np.cumsum(np.bincount(labels, minlength=kmeans.k))
-    with store.menu_writer(modality) as writer:
-        for members in np.split(order, bounds[:-1]):
-            writer.write({name: values[members] for name, values in columns.items()})
+    store.save_menus(
+        modality,
+        (
+            {name: values[members] for name, values in columns.items()}
+            for members in np.split(order, bounds[:-1])
+        ),
+    )
     return kmeans.centroids.astype(np.float16)

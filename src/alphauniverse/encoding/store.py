@@ -1,13 +1,20 @@
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
-from functools import cached_property
+from functools import cache, cached_property
 from typing import Protocol
 
+import lance
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from alphauniverse.config import STORE_COLUMNS, store_schema, stored_table, table_writer
+from alphauniverse.config import (
+    STORE_COLUMNS,
+    FragmentWriter,
+    store_schema,
+    stored_table,
+    table_writer,
+)
 
 BATCH = 128
 
@@ -43,19 +50,12 @@ class Cells(Protocol):
         ...
 
 
-class RowBatcher:
-    def __init__(self, writer: pa.ipc.RecordBatchFileWriter, schema: pa.Schema) -> None:
-        self.writer, self.schema, self.rows = writer, schema, []
+class RowWriter:
+    def __init__(self, writer: FragmentWriter, schema: pa.Schema) -> None:
+        self.writer, self.schema = writer, schema
 
     def write(self, rows: list[dict]) -> None:
-        self.rows.extend(rows)
-        if len(self.rows) >= BATCH:
-            self.flush()
-
-    def flush(self) -> None:
-        if self.rows:
-            self.writer.write_batch(pa.RecordBatch.from_pylist(self.rows, self.schema))
-            self.rows = []
+        self.writer.write_batch(pa.RecordBatch.from_pylist(rows, self.schema))
 
 
 class CellFiles:
@@ -63,25 +63,23 @@ class CellFiles:
         self.role = role
 
     @cached_property
-    def table(self) -> pa.Table:
-        return stored_table(self.role).to_table()
+    def dataset(self) -> lance.LanceDataset:
+        return stored_table(self.role)
 
     def count(self) -> int:
-        return self.table.num_rows
+        return self.dataset.count_rows()
 
     def object_ids(self) -> pa.Array:
-        return self.table.column("object_id").combine_chunks()
+        return self.cells("object_id").combine_chunks()
 
     def cells(self, survey: str) -> pa.ChunkedArray:
-        return self.table.column(survey)
+        return self.dataset.to_table(columns=[survey]).column(survey)
 
     @contextmanager
     def writer(self) -> Iterator[CellWriter]:
         schema = store_schema(self.role)
         with table_writer(self.role, schema) as writer:
-            batcher = RowBatcher(writer, schema)
-            yield batcher
-            batcher.flush()
+            yield RowWriter(writer, schema)
 
 
 TOKENS_STORE: Cells = CellFiles("tokens")
@@ -99,6 +97,7 @@ def rows(identifiers: pa.Array | list[str]) -> np.ndarray:
     return found.to_numpy()
 
 
+@cache
 def observed(column: str) -> np.ndarray:
     return pc.is_valid(TOKENS_STORE.cells(column)).to_numpy()
 

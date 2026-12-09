@@ -5,6 +5,7 @@ from functools import cache, partial
 from io import BytesIO
 from typing import Protocol
 
+import lance
 import numpy as np
 import PIL.Image
 import pyarrow as pa
@@ -34,6 +35,7 @@ from alphauniverse.config import (
     VIEWS_PER_PART,
     WEMM_DIM,
     SpectrumSurvey,
+    artifact,
     save_table,
     stored,
     stored_table,
@@ -299,18 +301,25 @@ class TextViews(Protocol):
 
 
 class TextViewFiles:
-    def place(self, part: int | None) -> tuple[str, int | None]:
-        return ("text_views_held_out", None) if part is None else ("text_views", part)
+    """The held-out views, and the parts as one table with one fragment per part."""
 
     def exists(self, part: int | None) -> bool:
-        return stored(*self.place(part))
+        if part is None:
+            return stored("text_views_held_out")
+        return stored("text_views") and part < len(
+            stored_table("text_views").get_fragments()
+        )
 
     def views(self, part: int | None) -> pa.Table:
-        return stored_table(*self.place(part)).to_table()
+        if part is None:
+            return stored_table("text_views_held_out").to_table()
+        return stored_table("text_views").get_fragment(part).to_table()
 
     def save(self, part: int | None, views: pa.Table) -> None:
-        role, index = self.place(part)
-        save_table(role, views, index)
+        if part is None:
+            save_table("text_views_held_out", views)
+        else:
+            lance.write_dataset(views, artifact("text_views"), mode="append")
 
 
 TEXT_VIEWS_STORE: TextViews = TextViewFiles()

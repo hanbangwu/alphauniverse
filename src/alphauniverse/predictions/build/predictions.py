@@ -10,6 +10,7 @@ from tqdm import tqdm
 
 from alphauniverse.config import (
     KEPT,
+    PREDICTION_BATCH,
     PROBABILITY_FLOOR,
     REDSHIFT,
     SEED,
@@ -23,7 +24,6 @@ from alphauniverse.predictions.store import PREDICTIONS_STORE
 
 CHUNK = 128
 LEVELS = np.iinfo(np.uint8).max
-BATCH = 256
 
 IMAGES = {
     "ls": encode.LegacySurveyImage.token_key,
@@ -254,7 +254,7 @@ def generate_predictions() -> None:
     fitted = bases()
     PREDICTIONS_STORE.save_basis(fitted)
     with PREDICTIONS_STORE.writer() as writer:
-        for chunk in batched(rows("predict"), BATCH):
+        for chunk in batched(rows("predict"), PREDICTION_BATCH):
             writer.write(
                 [
                     record(row["object_id"], predictions(inputs(row), TARGETS), fitted)
