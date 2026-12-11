@@ -8,9 +8,9 @@ Install
 
 .. code-block:: sh
 
-   pip install "alphauniverse[text]"
+   pip install alphauniverse
 
-The ``text`` extra adds text search; ``build`` adds what building the data needs.
+The ``build`` extra adds what building the data needs.
 
 Data
 ----

@@ -6,23 +6,17 @@ import pyarrow as pa
 import pytest
 
 from alphauniverse import config
-from alphauniverse.config import GRAM_NAMES, MODES, TEXT_VIEWS, WEMM_DIM
+from alphauniverse.config import MODES, TEXT_VIEWS, WEMM_DIM
 from alphauniverse.encoding.store import CellFiles
 from alphauniverse.predictions import store as predictions_store
-from alphauniverse.predictions.build.embeddings import (
-    JointEmbeddingFiles,
-    TokenEmbeddingFiles,
-)
-from alphauniverse.predictions.build.grams import GramFiles
 from alphauniverse.predictions.store import (
     AionPredictionFiles,
     PredictionFiles,
     PredictionRows,
 )
 from alphauniverse.search.store import SLOT_MENU, IndexFiles
-from alphauniverse.text_search.build.text_regression import TextRegressionFiles
-from alphauniverse.text_search.build.text_views import TextViewFiles
-from alphauniverse.text_search.text_search import TextVectorFiles
+from alphauniverse.text_search.artifacts.text_projector import TextProjectorFiles
+from alphauniverse.text_search.artifacts.text_views import TextViewFiles
 from tests.products import (
     COVERAGE,
     GALAXIES,
@@ -127,48 +121,23 @@ def test_aion_predictions_read_back_as_written_in_any_order(root: str) -> None:
         )
 
 
-def test_named_arrays_read_back_as_written_even_from_strided_views(root: str) -> None:
-    """Grams, token embeddings, regression and query mean read back with their values and dtypes, even when written from a transposed view."""
+def test_projector_weights_read_back_as_written_even_from_strided_views(
+    root: str,
+) -> None:
+    """TextProjector weights read back with their values and dtypes, even when written from a transposed view."""
     rng = np.random.default_rng(0)
-    gram = rng.random((3, 3), np.float32).T
-    parts = {
-        "queries": rng.random((2, 3), np.float32).T,
-        "singular_values": rng.random(3),
+    weights = {
+        "layers.0.weight": rng.random((3, 2), np.float32).T,
+        "scale": rng.random(4),
     }
-    bases = {"mean": rng.random((2, 4), np.float32)}
-    weights = {"layers.0.weight": rng.random((3, 2), np.float32).T}
-    mean = rng.random(WEMM_DIM, np.float32)
 
-    GramFiles(root).save(GRAM_NAMES[0], gram)
-    TokenEmbeddingFiles(root).save(GRAM_NAMES[0], parts)
-    TextRegressionFiles(root).save(bases, weights)
-    TextVectorFiles(root).save_query_mean(mean)
+    TextProjectorFiles(root).save(weights)
 
-    for found, expected in (
-        ({"gram": GramFiles(root).gram(GRAM_NAMES[0])}, {"gram": gram}),
-        (TokenEmbeddingFiles(root).parts(GRAM_NAMES[0]), parts),
-        (TextRegressionFiles(root).bases(), bases),
-        (TextRegressionFiles(root).weights(), weights),
-        ({"mean": TextVectorFiles(root).query_mean()}, {"mean": mean}),
-    ):
-        assert found.keys() == expected.keys()
-        for name, value in expected.items():
-            np.testing.assert_array_equal(found[name], value)
-            assert found[name].dtype == value.dtype
-
-
-def test_per_galaxy_tables_read_back_as_written(root: str) -> None:
-    """Joint embedding and text vectors read back as written."""
-    rng = np.random.default_rng(0)
-    ids = pa.array(identifiers(GALAXIES))
-    joint = rng.random((GALAXIES, 4), np.float32)
-    vectors = rng.random((GALAXIES, len(MODES), 2), np.float32)
-
-    JointEmbeddingFiles(root).save(ids, joint)
-    TextVectorFiles(root).save_vectors(ids, vectors)
-
-    np.testing.assert_array_equal(JointEmbeddingFiles(root).embedding(), joint)
-    np.testing.assert_array_equal(TextVectorFiles(root).vectors(), vectors)
+    found = TextProjectorFiles(root).weights()
+    assert found.keys() == weights.keys()
+    for name, value in weights.items():
+        np.testing.assert_array_equal(found[name], value)
+        assert found[name].dtype == value.dtype
 
 
 def test_an_index_reads_back_only_the_clusters_asked_for(root: str) -> None:
@@ -196,26 +165,27 @@ def test_an_index_reads_back_only_the_clusters_asked_for(root: str) -> None:
     assert stored.menus("tok_z", [2, 0]).num_rows == 5
 
 
-def test_text_view_parts_read_back_apart(root: str) -> None:
-    """Each text view part, and the held-out views, reads back alone."""
-    views = {
-        part: pa.table(
+def test_text_views_read_back_in_order_and_held_out_views_apart(root: str) -> None:
+    """Appended text views read back in order, and the held-out views alone."""
+    held, *parts = (
+        pa.table(
             {
                 "object_id": [f"galaxy-{part}"],
                 "view_type": pa.array([1], pa.int8()),
-                "embedding": [np.full(WEMM_DIM, part or 0, np.float16)],
+                "embedding": [np.full(WEMM_DIM, part, np.float16)],
             },
             schema=TEXT_VIEWS,
         )
-        for part in (None, 0, 1)
-    }
+        for part in range(3)
+    )
     stored = TextViewFiles(root)
 
-    for part, table in views.items():
-        stored.save(part, table)
+    stored.save_held_out(held)
+    for table in parts:
+        stored.append(table)
 
-    for part, table in views.items():
-        assert stored.views(part).equals(table)
+    assert stored.held_out().equals(held)
+    assert pa.concat_tables(stored.views()).equals(pa.concat_tables(parts))
 
 
 def test_a_product_interrupted_while_written_does_not_exist(root: str) -> None:

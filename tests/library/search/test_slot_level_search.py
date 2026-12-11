@@ -8,7 +8,7 @@ from alphauniverse.build import Build
 from alphauniverse.config import AION_MODALITIES, tensor
 from alphauniverse.encoding.store import observed
 from alphauniverse.search import pql, slot_level_search
-from alphauniverse.search.build.slot_index import generate_slot_index
+from alphauniverse.search.artifacts.slot_index import generate_slot_index
 from tests.products import (
     GALAXIES,
     fakes,

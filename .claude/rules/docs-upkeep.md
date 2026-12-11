@@ -13,12 +13,12 @@ paths:
 
   | Code                                                                                                                              | Pages                                                                          |
   | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-  | `src/alphauniverse/encoding/build/encode.py`, `src/alphauniverse/predictions/build/predictions.py`, `src/alphauniverse/config.py` | `concepts.rst`, `glossary.rst`, `dev/reference.rst`                            |
-  | `src/alphauniverse/predictions/build/{grams,embeddings,aion_predictions}.py`                                                      | `dev/reference.rst`, `glossary.rst`                                            |
-  | `src/alphauniverse/predictions/build/observations.py`                                                                             | `dev/reference.rst`, `glossary.rst`                                            |
-  | `src/alphauniverse/search/{pql,slot_level_search,whole_mode_search,store}.py`, `src/alphauniverse/search/build/*.py`                          | `methods/search.rst`, `methods/query-maps.rst`, `dev/reference.rst` |
+  | `src/alphauniverse/encoding/artifacts/encode.py`, `src/alphauniverse/predictions/artifacts/predictions.py`, `src/alphauniverse/config.py` | `concepts.rst`, `glossary.rst`, `dev/reference.rst`                            |
+  | `src/alphauniverse/predictions/artifacts/aion_predictions.py`                                                                          | `dev/reference.rst`, `glossary.rst`                                            |
+  | `src/alphauniverse/predictions/artifacts/observations.py`                                                                             | `dev/reference.rst`, `glossary.rst`                                            |
+  | `src/alphauniverse/search/{pql,slot_level_search,whole_mode_search,store}.py`, `src/alphauniverse/search/artifacts/*.py`                          | `methods/search.rst`, `methods/query-maps.rst`, `dev/reference.rst` |
   | `src/alphauniverse/text_search/text_search.py`                                                                                    | `methods/text-search.rst`, `dev/reference.rst`                                 |
-  | `src/alphauniverse/text_search/build/{text_views,text_regression}.py`                                                             | `dev/reference.rst`, `glossary.rst`                                            |
+  | `src/alphauniverse/text_search/artifacts/{text_views,text_projector,text_index}.py`                                                  | `dev/reference.rst`, `glossary.rst`                                            |
   | `src/alphauniverse/source.py`, `scripts/alphauniverse_cosmos.py`                                                         | `index.rst`                                                                    |
   | `modal_app.py`                                                                                                                    | `dev/reference.rst`, `dev/how-to.rst`                                          |
   | `tests/**`, `.github/workflows/**`                                                                                                | `dev/reference.rst`, `dev/how-to.rst`                                          |

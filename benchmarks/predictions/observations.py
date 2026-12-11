@@ -15,7 +15,7 @@ from alphauniverse.config import (
     ImageSurvey,
 )
 from alphauniverse.data import data
-from alphauniverse.predictions.build import aion_predictions, observations
+from alphauniverse.predictions.artifacts import aion_predictions, observations
 from benchmarks.common import source
 
 

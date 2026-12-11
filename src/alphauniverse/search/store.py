@@ -8,6 +8,7 @@ import pyarrow as pa
 
 from alphauniverse.config import (
     AION_EMBEDDING_DIM,
+    WEMM_DIM,
     artifact,
     load_arrays,
     save_arrays,
@@ -21,6 +22,13 @@ SLOT_MENU = pa.schema(
     [pa.field("galaxy", pa.int32()), pa.field("slot", pa.int16()), VECTOR]
 )
 WHOLE_MODE_MENU = pa.schema([pa.field("galaxy", pa.int32()), VECTOR])
+TEXT_MENU = pa.schema(
+    [
+        pa.field("galaxy", pa.int32()),
+        pa.field("modality", pa.int8()),
+        pa.field("vector", pa.list_(pa.float16(), WEMM_DIM)),
+    ]
+)
 CLUSTER = pa.field("cluster", pa.int32(), nullable=False)
 
 
@@ -29,7 +37,7 @@ def menu_batch(schema: pa.Schema, columns: dict[str, np.ndarray]) -> pa.RecordBa
     return pa.record_batch(
         [
             tensor_array(columns[field.name])
-            if field == VECTOR
+            if pa.types.is_fixed_size_list(field.type)
             else pa.array(columns[field.name], field.type)
             for field in schema
         ],
@@ -43,9 +51,11 @@ def opened(uri: str) -> lance.LanceDataset:
 
 
 class VectorIndex(Protocol):
-    """An inverted file index of vectors for each AION modality.
+    """An inverted file index of vectors for each AION modality, or of every
+    text vector under ``config.TEXT_MENUS``.
 
-    The master menu holds ``<modality>_centroids`` (clusters × 768, ``float16``)
+    The master menu holds ``<modality>_centroids`` (clusters × the vectors'
+    width, ``float16``)
     and any other arrays the index needs. A modality's menus hold its rows in
     cluster order, each with its cluster under ``cluster``.
     """

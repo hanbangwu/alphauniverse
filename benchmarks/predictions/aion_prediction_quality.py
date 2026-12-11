@@ -22,7 +22,7 @@ from alphauniverse.config import (
     device,
 )
 from alphauniverse.data import data
-from alphauniverse.predictions.build import aion_predictions, observations
+from alphauniverse.predictions.artifacts import aion_predictions, observations
 from alphauniverse.source import usable
 from benchmarks.common import (
     commit,

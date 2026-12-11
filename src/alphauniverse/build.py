@@ -6,47 +6,36 @@ from pathlib import Path
 from datasets import Dataset
 from huggingface_hub import HfApi
 
-from alphauniverse.config import AION_MODALITIES, GRAM_NAMES, MODES, STORES
-from alphauniverse.encoding.build.encode import generate_embeddings
+from alphauniverse.config import AION_MODALITIES, MODES, STORES, TEXT_MENUS
+from alphauniverse.encoding.artifacts.encode import generate_embeddings
 from alphauniverse.encoding.store import CellFiles, Cells
-from alphauniverse.predictions.build.aion_predictions import generate_aion_predictions
-from alphauniverse.predictions.build.embeddings import (
-    JointEmbedding,
-    JointEmbeddingFiles,
-    TokenEmbeddingFiles,
-    TokenEmbeddings,
-    generate_joint_embedding,
-    generate_token_embeddings,
+from alphauniverse.predictions.artifacts.aion_predictions import (
+    generate_aion_predictions,
 )
-from alphauniverse.predictions.build.grams import (
-    GramFiles,
-    Grams,
-    generate_token_grams,
-)
-from alphauniverse.predictions.build.predictions import generate_predictions
+from alphauniverse.predictions.artifacts.predictions import generate_predictions
 from alphauniverse.predictions.store import (
     AionPredictionFiles,
     AionPredictions,
     PredictionFiles,
     Predictions,
 )
-from alphauniverse.search.build.slot_index import generate_slot_index
-from alphauniverse.search.build.whole_mode_index import generate_whole_mode_index
+from alphauniverse.search.artifacts.slot_index import generate_slot_index
+from alphauniverse.search.artifacts.whole_mode_index import generate_whole_mode_index
 from alphauniverse.search.store import (
     SLOT_MENU,
+    TEXT_MENU,
     WHOLE_MODE_MENU,
     IndexFiles,
     VectorIndex,
 )
 from alphauniverse.source import source_dataset
-from alphauniverse.text_search.build.text_regression import (
-    TextRegression,
-    TextRegressionFiles,
-    generate_text_vectors,
-    train_text_regression,
+from alphauniverse.text_search.artifacts.text_index import generate_text_index
+from alphauniverse.text_search.artifacts.text_projector import (
+    TextProjectorFiles,
+    TextProjectorWeights,
+    train_text_projector,
 )
-from alphauniverse.text_search.build.text_views import TextViewFiles, TextViews
-from alphauniverse.text_search.text_search import StoredTextVectors, TextVectorFiles
+from alphauniverse.text_search.artifacts.text_views import TextViewFiles, TextViews
 
 
 @dataclass(frozen=True)
@@ -58,14 +47,11 @@ class Build:
     encoded: Cells
     predictions: Predictions
     aion_predictions: AionPredictions
-    grams: Grams
-    token_embeddings: TokenEmbeddings
-    joint_embedding: JointEmbedding
     text_views: TextViews
-    text_regression: TextRegression
-    text_vectors: StoredTextVectors
+    text_projector: TextProjectorWeights
     slot_index: VectorIndex
     whole_mode_index: VectorIndex
+    text_index: VectorIndex
     source: Dataset
 
 
@@ -76,14 +62,11 @@ def local_build(root: str, source: Dataset) -> Build:
         CellFiles(root, "encoded"),
         PredictionFiles(root),
         AionPredictionFiles(root),
-        GramFiles(root),
-        TokenEmbeddingFiles(root),
-        JointEmbeddingFiles(root),
         TextViewFiles(root),
-        TextRegressionFiles(root),
-        TextVectorFiles(root),
+        TextProjectorFiles(root),
         IndexFiles(root, "slot", SLOT_MENU),
         IndexFiles(root, "whole_mode", WHOLE_MODE_MENU),
+        IndexFiles(root, "text", TEXT_MENU),
         source,
     )
 
@@ -91,17 +74,7 @@ def local_build(root: str, source: Dataset) -> Build:
 STEPS = {
     generate_embeddings: STORES,
     generate_predictions: ("probabilities", "probability_basis"),
-    generate_token_grams: tuple(f"token_gram_{name}" for name in GRAM_NAMES),
-    generate_token_embeddings: tuple(f"token_embedding_{name}" for name in GRAM_NAMES),
-    generate_joint_embedding: ("joint_embedding",),
     generate_aion_predictions: tuple(f"aion_prediction_{mode}" for mode in MODES),
-    train_text_regression: (
-        "text_views",
-        "text_views_held_out",
-        "text_regression",
-        "text_bases",
-    ),
-    generate_text_vectors: ("text_vectors", "text_query_mean"),
     **{
         step: (
             f"{index}_master_menu",
@@ -116,6 +89,8 @@ STEPS = {
             (generate_whole_mode_index, "whole_mode"),
         )
     },
+    train_text_projector: ("text_views", "text_views_held_out", "text_projector"),
+    generate_text_index: ("text_master_menu", f"text_menus_{TEXT_MENUS}"),
 }
 
 

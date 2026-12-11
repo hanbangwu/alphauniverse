@@ -3,34 +3,34 @@ from __future__ import annotations
 from collections.abc import Callable
 from functools import cache
 from threading import Lock
-from typing import TYPE_CHECKING, Annotated, NamedTuple, Protocol
+from typing import TYPE_CHECKING, Annotated, NamedTuple
 
 import numpy as np
-import pyarrow as pa
 import torch
-import torch.nn.functional as F
 from huggingface_hub import hf_hub_download
 from pydantic import BaseModel, ConfigDict, Field
 from tokenizers import Tokenizer
 
 from alphauniverse.config import (
+    MODALITY_MODES,
+    MODES,
+    PROBED_CLUSTERS,
     QUERY_PREFIX,
+    TEXT_MENUS,
     WEMM,
     WEMM_DIM,
     device,
-    load_arrays,
-    save_arrays,
-    save_table,
-    stored_table,
     tensor,
-    tensor_array,
 )
+from alphauniverse.search.store import VectorIndex
 
 if TYPE_CHECKING:
     from sentence_transformers import SentenceTransformer
 
-BATCH = 1024
 LOADING = Lock()
+MODALITY_MODE_POSITIONS = np.array(
+    [MODES.index(mode) for mode, _ in MODALITY_MODES.values()]
+)
 
 
 class TextQuery(BaseModel):
@@ -40,17 +40,10 @@ class TextQuery(BaseModel):
     matches: Annotated[int, Field(ge=1, le=128)] = 32
 
 
-class TextVectors(NamedTuple):
-    modes: np.ndarray
-    vectors: torch.Tensor
-    baseline: torch.Tensor
-    query_mean: torch.Tensor
-
-
 class TextResults(NamedTuple):
-    galaxies: torch.Tensor
-    scores: torch.Tensor
-    contributions: torch.Tensor
+    galaxies: np.ndarray
+    scores: np.ndarray
+    modes: np.ndarray
 
 
 @cache
@@ -92,72 +85,44 @@ def embed_queries(texts: list[str]) -> np.ndarray:
     return model.encode_query(list(map(augmented, texts)), normalize_embeddings=True)
 
 
-class StoredTextVectors(Protocol):
-    """Each galaxy's text vector per mode, and the generic queries' mean embedding."""
-
-    def vectors(self) -> np.ndarray:
-        """``float32``, galaxies × modes × ``WEMM_DIM``, in ``tokens`` order."""
-        ...
-
-    def query_mean(self) -> np.ndarray:
-        """``float32``, ``WEMM_DIM``."""
-        ...
-
-    def save_vectors(self, object_ids: pa.Array, vectors: np.ndarray) -> None: ...
-
-    def save_query_mean(self, mean: np.ndarray) -> None: ...
-
-
-class TextVectorFiles:
-    def __init__(self, root: str) -> None:
-        self.root = root
-
-    def vectors(self) -> np.ndarray:
-        return tensor(
-            stored_table(self.root, "text_vectors")
-            .to_table(columns=["vectors"])
-            .column("vectors")
-        )
-
-    def query_mean(self) -> np.ndarray:
-        return load_arrays(self.root, "text_query_mean")["query_mean"]
-
-    def save_vectors(self, object_ids: pa.Array, vectors: np.ndarray) -> None:
-        save_table(
-            self.root,
-            "text_vectors",
-            pa.table({"object_id": object_ids, "vectors": tensor_array(vectors)}),
-        )
-
-    def save_query_mean(self, mean: np.ndarray) -> None:
-        save_arrays(self.root, "text_query_mean", {"query_mean": mean})
-
-
 @cache
-def text_vectors(store: StoredTextVectors) -> TextVectors:
-    modes = store.vectors()
-    vectors = torch.empty(len(modes), modes.shape[2])
-    baseline = torch.zeros(modes.shape[1:])
-    for start in range(0, len(modes), BATCH):
-        rows = torch.from_numpy(np.array(modes[start : start + BATCH]))
-        vectors[start : start + BATCH] = rows.sum(dim=1)
-        baseline += rows.sum(dim=0)
-    query_mean = torch.from_numpy(store.query_mean())
-    return TextVectors(modes, vectors, baseline / len(modes), query_mean)
+def text_menu(store: VectorIndex) -> tuple[np.ndarray, np.ndarray]:
+    """The text index's centroids and the generic queries' mean embedding."""
+    menu = store.master_menu()
+    return menu[f"{TEXT_MENUS}_centroids"].astype(np.float32), menu["query_mean"]
 
 
-def query_directions(embedded: np.ndarray, mean: torch.Tensor) -> torch.Tensor:
-    return F.normalize(torch.from_numpy(embedded) - mean, dim=-1)
+def query_directions(embedded: np.ndarray, mean: np.ndarray) -> np.ndarray:
+    centered = embedded - mean
+    return centered / np.linalg.norm(centered, axis=-1, keepdims=True)
+
+
+def scored(
+    directions: np.ndarray, store: VectorIndex, clusters: list[int]
+) -> tuple[np.ndarray, np.ndarray]:
+    """The galaxies with a text vector in ``clusters``, in galaxy order, and each
+    one's best score in each mode against each of ``directions``: galaxies ×
+    ``MODES`` × directions, ``-inf`` where it has none in the mode."""
+    menus = store.menus(TEXT_MENUS, clusters)
+    scores = tensor(menus.column("vector")).astype(np.float32) @ directions.T
+    galaxies, owners = np.unique(menus.column("galaxy").to_numpy(), return_inverse=True)
+    modes = np.full((len(galaxies), len(MODES), len(directions)), -np.inf, np.float32)
+    positions = MODALITY_MODE_POSITIONS[menus.column("modality").to_numpy()]
+    np.maximum.at(modes, (owners, positions), scores)
+    return galaxies, modes
 
 
 def text_search(
-    query: TextQuery, embed: Callable[[str], np.ndarray], store: StoredTextVectors
+    query: TextQuery, embed: Callable[[str], np.ndarray], store: VectorIndex
 ) -> TextResults:
+    """Galaxies by their best score in any AION modality in the clusters searched,
+    with their best score in each mode, ``-inf`` where none was found."""
     with LOADING:
-        stored = text_vectors(store)
-    embedded = embed(query.text)
-    direction = query_directions(embedded, stored.query_mean)
-    scores = stored.vectors @ direction
-    top = scores.topk(min(query.matches, len(scores))).indices
-    modes = torch.from_numpy(stored.modes[top.numpy()])
-    return TextResults(top, scores[top], (modes - stored.baseline) @ direction)
+        centroids, mean = text_menu(store)
+    direction = query_directions(embed(query.text), mean)
+    probed = np.argsort(-(centroids @ direction))[:PROBED_CLUSTERS]
+    galaxies, modes = scored(direction[None], store, probed.tolist())
+    modes = modes[..., 0]
+    best = modes.max(axis=1)
+    top = np.argsort(-best, kind="stable")[: query.matches]
+    return TextResults(galaxies[top], best[top], modes[top])

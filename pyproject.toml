@@ -22,20 +22,29 @@ dependencies = [
     "pyarrow>=26.0.0",
     "pylance>=15.0.0",
     "pydantic>=2.5.0",
+    "qwen-vl-utils>=0.0.13",
     "safetensors>=0.4.0",
+    "sentence-transformers[image]>=6.0.0",
     "tokenizers>=0.15.2",
     "torch>=2.5.0",
 ]
 
 [project.optional-dependencies]
-text = ["qwen-vl-utils>=0.0.13", "sentence-transformers[image]>=6.0.0"]
 build = [
-    "alphauniverse[text]",
+    "asv>=0.6.5",
     "faiss-cpu>=1.14.3",
     "faiss-gpu>=1.14.3",
     "flash-linear-attention>=0.2.2",
+    "furo>=2024.1.29",
     "matplotlib>=3.10.0",
+    "modal>=1.2.0",
+    "pytest>=7.4.3",
+    "ruff>=0.15.0",
     "scikit-learn>=1.6.0",
+    "scipy>=1.15.0",
+    "sphinx>=7.3.2",
+    "sphinxcontrib-bibtex>=2.6.2",
+    "threadpoolctl>=3.3.0",
     "torch>=2.9.0",
     "torchvision>=0.24.0",
     "tqdm>=4.66.2",
@@ -44,34 +53,10 @@ build = [
 ]
 
 [build-system]
-requires = ["uv_build>=0.13.8,<0.14.0"]
+requires = ["uv_build>=0.14.0"]
 build-backend = "uv_build"
-
-[dependency-groups]
-dev = ["modal>=1.2.0", "pytest>=7.4.3", "ruff>=0.15.0", "threadpoolctl>=3.3.0"]
-build = ["alphauniverse[build]", "asv>=0.6.5", "scipy>=1.15.0"]
-dataset = ["dask[distributed]>=2025.3.0", "lsdb>=0.6.6"]
-docs = ["furo>=2024.1.29", "sphinx>=7.3.2", "sphinxcontrib-bibtex>=2.6.2"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-q --strict-markers --import-mode=importlib"
-norecursedirs = [
-    "*.egg",
-    ".*",
-    "_darcs",
-    "CVS",
-    "dist",
-    "node_modules",
-    "venv",
-    "{arch}",
-]
-
-[tool.pyright]
-venvPath = "."
-venv = ".venv"
-pythonVersion = "3.12"
-
-[tool.ruff.lint]
-extend-select = ["FIX"]

@@ -14,7 +14,7 @@ An embedding records which survey and position its token comes from as well as w
 Slot vectors
 ------------
 
-AION turns each :term:`code` into a vector of 768 numbers before reading it, with one table of such vectors for each kind of token: each image survey, each spectrum survey, each catalog value and the redshift. Each of these is an AION modality. A :term:`slot vector` weights its modality's table by the slot's prediction:
+AION turns each :term:`code` into a vector of 768 numbers before reading it, with one table of such vectors for each kind of token: each image survey, each spectrum survey, each catalog value and the redshift. Each of these is an :term:`AION modality`. A :term:`slot vector` weights its modality's table by the slot's prediction:
 
 .. math::
 

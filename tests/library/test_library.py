@@ -12,13 +12,15 @@ from alphauniverse.config import (
     AION_SPECTRUM_GRID,
     HSC_BANDS,
     LS_BANDS,
+    MODALITY_MODES,
     MODES,
     REDSHIFT,
+    TEXT_MENUS,
     WEMM_DIM,
 )
 from alphauniverse.search import pql, slot_level_search, whole_mode_search
-from alphauniverse.search.build.slot_index import generate_slot_index
-from alphauniverse.search.build.whole_mode_index import generate_whole_mode_index
+from alphauniverse.search.artifacts.slot_index import generate_slot_index
+from alphauniverse.search.artifacts.whole_mode_index import generate_whole_mode_index
 from alphauniverse.text_search.text_search import TextQuery, text_search
 from tests.products import (
     GALAXIES,
@@ -73,10 +75,30 @@ def store(random_weights: None) -> Iterator[Build]:
                     for mode, shape in SHAPES.items()
                 },
             )
-        products.text_vectors.save_vectors(
-            ids, rng.standard_normal((GALAXIES, len(MODES), WEMM_DIM), np.float32)
+        products.text_index.save_master_menu(
+            {
+                f"{TEXT_MENUS}_centroids": rng.standard_normal((1, WEMM_DIM)).astype(
+                    np.float16
+                ),
+                "query_mean": rng.standard_normal(WEMM_DIM).astype(np.float32),
+            }
         )
-        products.text_vectors.save_query_mean(rng.standard_normal(WEMM_DIM, np.float32))
+        products.text_index.save_menus(
+            TEXT_MENUS,
+            [
+                {
+                    "galaxy": np.repeat(
+                        np.arange(GALAXIES, dtype=np.int32), len(MODALITY_MODES)
+                    ),
+                    "modality": np.tile(
+                        np.arange(len(MODALITY_MODES), dtype=np.int8), GALAXIES
+                    ),
+                    "vector": rng.standard_normal(
+                        (GALAXIES * len(MODALITY_MODES), WEMM_DIM)
+                    ).astype(np.float16),
+                }
+            ],
+        )
         yield products
 
 
@@ -169,17 +191,17 @@ def test_a_whole_mode_search_reads_public_names_as_their_modes() -> None:
     np.testing.assert_array_equal(found.scores, expected.scores)
 
 
-def test_a_text_search_gives_every_mode_s_contribution_by_public_name(
+def test_a_text_search_gives_every_mode_s_score_by_public_name(
     store: Build, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Text search results carry each internal mode's contribution under its public name."""
+    """Text search results carry each internal mode's score under its public name."""
     query = np.random.default_rng(1).standard_normal(WEMM_DIM).astype(np.float32)
     monkeypatch.setattr(library, "embed_query", lambda _: query)
 
     found = alphauniverse.search_by_text("a red galaxy", matches=4)
 
     direct = text_search(
-        TextQuery(text="a red galaxy", matches=4), lambda _: query, store.text_vectors
+        TextQuery(text="a red galaxy", matches=4), lambda _: query, store.text_index
     )
     assert found.galaxies == [f"galaxy-{galaxy}" for galaxy in direct.galaxies.tolist()]
     assert found.modality_scores.keys() == MAP_SHAPES.keys()
@@ -191,5 +213,5 @@ def test_a_text_search_gives_every_mode_s_contribution_by_public_name(
         ("hsc_table", "hsc_table"),
     ):
         np.testing.assert_array_equal(
-            found.modality_scores[name], direct.contributions[:, MODES.index(mode)]
+            found.modality_scores[name], direct.modes[:, MODES.index(mode)]
         )

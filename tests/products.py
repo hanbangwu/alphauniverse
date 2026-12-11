@@ -29,7 +29,8 @@ from alphauniverse.config import (
 )
 from alphauniverse.data import Data
 from alphauniverse.encoding.store import Cells
-from alphauniverse.predictions.build import predictions as predictions_module
+from alphauniverse.predictions.artifacts import predictions as predictions_module
+from alphauniverse.predictions.artifacts.observations import MAGNITUDE_ERRORS
 from alphauniverse.predictions.store import Predictions
 from alphauniverse.search import store as search_store
 
@@ -233,82 +234,33 @@ class FakeAionPredictions:
             self.values.setdefault(mode, []).append(values.astype(np.float32))
 
 
-class FakeGrams:
-    def __init__(self) -> None:
-        self.grams: dict[str, np.ndarray] = {}
-
-    def gram(self, name: str) -> np.ndarray:
-        return self.grams[name]
-
-    def save(self, name: str, gram: np.ndarray) -> None:
-        self.grams[name] = gram
-
-
-class FakeTokenEmbeddings:
-    def __init__(self) -> None:
-        self.saved: dict[str, dict[str, np.ndarray]] = {}
-
-    def parts(self, name: str) -> dict[str, np.ndarray]:
-        return self.saved[name]
-
-    def save(self, name: str, parts: dict[str, np.ndarray]) -> None:
-        self.saved[name] = parts
-
-
-class FakeJointEmbedding:
-    def __init__(self) -> None:
-        self.object_ids: pa.Array | None = None
-        self.saved: np.ndarray | None = None
-
-    def embedding(self) -> np.ndarray:
-        return self.saved
-
-    def save(self, object_ids: pa.Array, embedding: np.ndarray) -> None:
-        self.object_ids, self.saved = object_ids, embedding
-
-
 class FakeTextViews:
     def __init__(self) -> None:
-        self.parts: dict[int | None, pa.Table] = {}
+        self.parts: list[pa.Table] = []
+        self.held: pa.Table | None = None
 
-    def views(self, part: int | None) -> pa.Table:
-        return self.parts[part]
+    def views(self) -> Iterator[pa.Table]:
+        yield from self.parts
 
-    def save(self, part: int | None, views: pa.Table) -> None:
-        self.parts[part] = views
+    def held_out(self) -> pa.Table:
+        return self.held
+
+    def append(self, views: pa.Table) -> None:
+        self.parts.append(views)
+
+    def save_held_out(self, views: pa.Table) -> None:
+        self.held = views
 
 
-class FakeTextRegression:
+class FakeTextProjector:
     def __init__(self) -> None:
-        self.saved: tuple[dict[str, np.ndarray], dict[str, np.ndarray]] = ({}, {})
-
-    def bases(self) -> dict[str, np.ndarray]:
-        return self.saved[0]
+        self.saved: dict[str, np.ndarray] = {}
 
     def weights(self) -> dict[str, np.ndarray]:
-        return self.saved[1]
-
-    def save(self, bases: dict[str, np.ndarray], weights: dict[str, np.ndarray]):
-        self.saved = bases, weights
-
-
-class FakeTextVectors:
-    def __init__(self) -> None:
-        self.object_ids: pa.Array | None = None
-        self.saved: np.ndarray | None = None
-        self.mean: np.ndarray | None = None
-
-    def vectors(self) -> np.ndarray:
         return self.saved
 
-    def query_mean(self) -> np.ndarray:
-        return self.mean
-
-    def save_vectors(self, object_ids: pa.Array, vectors: np.ndarray) -> None:
-        self.object_ids, self.saved = object_ids, vectors
-
-    def save_query_mean(self, mean: np.ndarray) -> None:
-        self.mean = mean
+    def save(self, weights: dict[str, np.ndarray]) -> None:
+        self.saved = weights
 
 
 class FakeIndex:
@@ -344,14 +296,11 @@ def fakes(source: Dataset | None = None) -> Build:
         FakeCells("encoded"),
         FakePredictions(),
         FakeAionPredictions(),
-        FakeGrams(),
-        FakeTokenEmbeddings(),
-        FakeJointEmbedding(),
         FakeTextViews(),
-        FakeTextRegression(),
-        FakeTextVectors(),
+        FakeTextProjector(),
         FakeIndex(search_store.SLOT_MENU),
         FakeIndex(search_store.WHOLE_MODE_MENU),
+        FakeIndex(search_store.TEXT_MENU),
         source,
     )
 
@@ -363,22 +312,39 @@ def using(found: Build) -> Iterator[Build]:
         found.tokens,
         found.predictions,
         found.aion_predictions,
-        found.text_vectors,
         found.slot_index,
         found.whole_mode_index,
+        found.text_index,
     )
+    original = data.data
     with pytest.MonkeyPatch.context() as patch:
         for name, module in list(sys.modules.items()):
             if name.partition(".")[0] != "alphauniverse":
                 continue
             for attribute, value in list(vars(module).items()):
-                if value is data.data:
+                if value is original:
                     patch.setattr(module, attribute, lambda: fake)
         forget()
         try:
             yield found
         finally:
             forget()
+
+
+def catalog_source(count: int = GALAXIES) -> Dataset:
+    """A source with every galaxy's catalog values, ``nan`` for galaxy 0's HSC
+    ``a_y``, and its HSC magnitude errors."""
+    values = np.arange(count, dtype=np.float64) + 1
+    columns = {
+        column: values.tolist()
+        for column in (
+            *LS_TABLE_COLUMNS,
+            *HSC_TABLE_COLUMNS,
+            *MAGNITUDE_ERRORS.values(),
+        )
+    }
+    columns[HSC_TABLE_COLUMNS[4]] = [np.nan, *values[1:].tolist()]
+    return Dataset.from_dict({"galaxy": list(range(count))} | columns)
 
 
 def identifiers(count: int) -> list[str]:

@@ -9,8 +9,6 @@ query directions.
 from typing import Any
 
 import numpy as np
-import torch
-import torch.nn.functional as F
 from sklearn.metrics import average_precision_score
 
 from alphauniverse.config import (
@@ -25,7 +23,8 @@ from alphauniverse.text_search.text_search import (
     TextQuery,
     embed_queries,
     query_directions,
-    text_vectors,
+    scored,
+    text_menu,
 )
 from benchmarks.common import (
     commit,
@@ -193,17 +192,18 @@ def pair(
 
 
 def benchmark_text_search_quality() -> dict[str, Any]:
-    stored = text_vectors(data().text_vectors)
+    centroids, mean = text_menu(data().text_index)
     texts = [text for both in PAIRS.values() for side in both for text in side]
-    directions = query_directions(embed_queries(texts), stored.query_mean)
-    scores = dict(zip(texts, (directions @ stored.vectors.T).numpy(), strict=True))
-    random_directions = F.normalize(
-        torch.from_numpy(
-            np.random.default_rng(SEED).standard_normal((RANDOM_DIRECTIONS, WEMM_DIM))
-        ).float(),
-        dim=1,
+    random_directions = query_directions(
+        np.random.default_rng(SEED).standard_normal((RANDOM_DIRECTIONS, WEMM_DIM)), 0
+    ).astype(np.float32)
+    directions = np.concatenate(
+        [query_directions(embed_queries(texts), mean), random_directions]
     )
-    random_scores = (random_directions @ stored.vectors.T).numpy()
+    _, modes = scored(directions, data().text_index, list(range(len(centroids))))
+    best = modes.max(axis=1).T
+    scores = dict(zip(texts, best[: len(texts)], strict=True))
+    random_scores = best[len(texts) :]
     values = properties()
     return {
         "environment": environment(),

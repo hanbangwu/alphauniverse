@@ -33,7 +33,7 @@ SPEED = VOLUME | {
     "image": modal.Image.debian_slim(python_version="3.12")
     .apt_install("git")
     .run_commands("git config --global --add safe.directory '*'")
-    .uv_sync(groups=["build"], extra_options="--no-dev")
+    .uv_sync(extras=["build"])
     .env(
         environment
         | {
@@ -55,7 +55,7 @@ SERVING_ENVIRONMENT = {"OPENBLAS_NUM_THREADS": "1"}
 EMBEDDER = {"gpu": "L4", "cpu": 2, "memory": (8 * 1024, 32 * 1024)}
 CPU_BENCHMARKS = (
     r"^(slot_level_search|whole_mode_search|query_maps)\."
-    r"|^text_search\.text_search_performance\.(timeraw_text_vectors$|TextRanking\.)"
+    r"|^text_search\.text_search_performance\.(timeraw_text_menu$|TextRanking\.)"
 )
 GPU_BENCHMARKS = (
     r"^text_search\.text_search_performance\.(timeraw_text_model$|TextEmbedding\.)"

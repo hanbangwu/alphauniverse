@@ -11,11 +11,11 @@ from alphauniverse.predictions.store import (
 )
 from alphauniverse.search.store import (
     SLOT_MENU,
+    TEXT_MENU,
     WHOLE_MODE_MENU,
     IndexFiles,
     VectorIndex,
 )
-from alphauniverse.text_search.text_search import StoredTextVectors, TextVectorFiles
 
 
 @dataclass(frozen=True)
@@ -25,9 +25,9 @@ class Data:
     tokens: Cells
     predictions: Predictions
     aion_predictions: AionPredictions
-    text_vectors: StoredTextVectors
     slot_index: VectorIndex
     whole_mode_index: VectorIndex
+    text_index: VectorIndex
 
 
 def hugging_face_root() -> str:
@@ -45,7 +45,7 @@ def data() -> Data:
         CellFiles(root, "tokens"),
         PredictionFiles(root),
         AionPredictionFiles(root),
-        TextVectorFiles(root),
         IndexFiles(root, "slot", SLOT_MENU),
         IndexFiles(root, "whole_mode", WHOLE_MODE_MENU),
+        IndexFiles(root, "text", TEXT_MENU),
     )

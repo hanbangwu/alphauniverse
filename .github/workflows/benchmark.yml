@@ -28,7 +28,7 @@ jobs:
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v10.3.3
-      - run: uv run --group build modal run -m "benchmarks.modal_app::$BENCHMARK" $ARGS
+      - run: uv run --extra build modal run -m "benchmarks.modal_app::$BENCHMARK" $ARGS
       - if: inputs.benchmark == 'speed'
         uses: actions/upload-artifact@v7
         with:

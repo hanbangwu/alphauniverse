@@ -19,7 +19,7 @@ def test_a_build_into_a_non_empty_directory_runs_only_when_fresh(
     """A build refuses a directory holding files, and empties it first when fresh."""
     ran = []
     monkeypatch.setattr(build_module, "STEPS", {ran.append: ("tokens",)})
-    monkeypatch.setattr(build_module, "dataset", lambda *_: None)
+    monkeypatch.setattr(build_module, "source_dataset", lambda *_: None)
     (tmp_path / "tokens.lance").mkdir()
 
     with pytest.raises(FileExistsError):

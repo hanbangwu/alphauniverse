@@ -166,9 +166,11 @@ class SearchByTextResults:
     galaxies : list of str
         Legacy Survey ``object_id`` of each galaxy.
     scores : numpy.ndarray
-        Agreement of each galaxy with the text.
+        Score the galaxies are ranked by: the best of ``modality_scores``.
     modality_scores : dict of str to numpy.ndarray
-        Each modality's contribution to ``scores``.
+        Each modality's score: the best agreement with the text of the
+        galaxy's predicted views of any of its AION modalities in the clusters
+        searched, or ``-inf`` if none of them are in them.
     """
 
     galaxies: list[GalaxyId]
@@ -501,19 +503,15 @@ def search_by_text(text: str, matches: int = 32) -> SearchByTextResults:
     Returns
     -------
     SearchByTextResults
-        ``modality_scores`` gives the redshift token's contribution under both
+        ``modality_scores`` gives the redshift's score under both
         ``"desi_table"`` and ``"sdss_table"``.
     """
     found = text_search(
-        TextQuery(text=text, matches=matches), embed_query, data().text_vectors
+        TextQuery(text=text, matches=matches), embed_query, data().text_index
     )
-    contributions = dict(
-        zip(config.MODES, found.contributions.numpy(force=True).T, strict=True)
-    )
+    scores = dict(zip(config.MODES, found.modes.T, strict=True))
     return SearchByTextResults(
-        identified(found.galaxies.numpy(force=True)),
-        found.scores.numpy(force=True),
-        public(contributions, INTERNAL_MODES),
+        identified(found.galaxies), found.scores, public(scores, INTERNAL_MODES)
     )
 
 

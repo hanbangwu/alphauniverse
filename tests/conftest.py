@@ -4,11 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from tests.products import Fakes, fakes, using
+from alphauniverse.build import Build
+from tests.products import fakes, using
 
 
 @pytest.fixture
-def products() -> Iterator[Fakes]:
+def products() -> Iterator[Build]:
     with using(fakes()) as found:
         yield found
 
@@ -17,19 +18,21 @@ def products() -> Iterator[Fakes]:
 def random_weights() -> Iterator[None]:
     import torch
     from aion.codecs import config as codec_config
+    from huggingface_hub import hf_hub_download
 
     from alphauniverse.config import device
-    from alphauniverse.encoding.build import encode as encode_module
+    from alphauniverse.encoding.artifacts import encode as encode_module
 
-    configs = Path(__file__).parent / "aion"
+    def read_config(repository: str, filename: str) -> dict:
+        return json.loads(Path(hf_hub_download(repository, filename)).read_text())
 
     def load(codec_class: type, repository: str, modality: type) -> object:
         torch.manual_seed(0)
-        path = configs / "codecs" / modality.name / "config.json"
-        return codec_class(**json.loads(path.read_text())).eval()
+        config = read_config(repository, f"codecs/{modality.name}/config.json")
+        return codec_class(**config).eval()
 
     torch.manual_seed(0)
-    config = json.loads((configs / "config.json").read_text())
+    config = read_config(codec_config.HF_REPO_ID, "config.json")
     network = encode_module.AION(config | {"encoder_depth": 1, "decoder_depth": 1})
     network = network.to(device()).eval()
     network.requires_grad_(False)

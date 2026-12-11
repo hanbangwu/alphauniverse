@@ -23,7 +23,7 @@ On Modal, ``generate_artifacts`` runs the same build on an L4, for up to 24 hour
 
 .. code-block:: sh
 
-   uv run modal run --detach --env dev -m modal_app::generate_artifacts --output-dir /cache/build --source hanbangwu/alphauniverse-cosmos --fresh --upload-to hanbangwu/alphauniverse
+   uv run --extra build modal run --detach --env dev -m modal_app::generate_artifacts --output-dir /cache/build --source hanbangwu/alphauniverse-cosmos --fresh --upload-to hanbangwu/alphauniverse
 
 Leave out ``--env dev`` to run in the production Modal environment, which has its own app, volume and secrets.
 
@@ -32,17 +32,17 @@ Run the tests and linters
 
 .. code-block:: sh
 
-   uv run --group build pytest
-   uv run ruff check src benchmarks scripts tests modal_app.py
-   uv run ruff format src benchmarks scripts tests modal_app.py
+   uv run --extra build pytest
+   uv run --extra build ruff check src benchmarks scripts tests modal_app.py
+   uv run --extra build ruff format src benchmarks scripts tests modal_app.py
 
-Tests need no Modal, GPU or network.
+Tests need no Modal or GPU; they download the AION configs from Hugging Face.
 
 Build this documentation
 ------------------------
 
 .. code-block:: sh
 
-   uv run --group docs make -C docs html
+   uv run --extra build make -C docs html
 
 The site is written to ``docs/_build/html``. Any warning fails the build, as it does in CI.
