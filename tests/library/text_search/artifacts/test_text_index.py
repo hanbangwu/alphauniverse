@@ -9,6 +9,7 @@ from alphauniverse.config import (
     MODALITY_MODES,
     TEXT_MENUS,
     WEMM_DIM,
+    device,
     tensor,
 )
 from alphauniverse.text_search.artifacts import text_index, text_projector
@@ -117,8 +118,10 @@ def test_a_galaxy_s_stored_vectors_do_not_depend_on_its_batch(
             ],
             axis=1,
         )
+    ).to(device())
+    alone = (
+        text_projector.modality_vectors(network, means).cpu().numpy().astype(np.float16)
     )
-    alone = text_projector.modality_vectors(network, means).numpy().astype(np.float16)
     expected = text_index.calibrated(alone, directions)
 
     np.testing.assert_allclose(stored, expected, rtol=1e-2, atol=1e-2)

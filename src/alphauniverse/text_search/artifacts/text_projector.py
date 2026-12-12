@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable
 from typing import TYPE_CHECKING, NamedTuple, Protocol
 
@@ -267,6 +268,7 @@ def train_text_projector(build: "Build") -> None:
             step(network, average, optimizer, weights, inputs)
         found = {"views": len(owners)} | report(average.module, held, means)
         run.summary.update(found)
+        print(json.dumps(found, indent=1), flush=True)
     build.text_projector.save(
         {
             name: value.cpu().numpy()

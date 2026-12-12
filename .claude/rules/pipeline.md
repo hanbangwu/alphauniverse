@@ -13,7 +13,6 @@ paths:
   - "src/alphauniverse/text_search/artifacts/text_index.py"
   - "modal_app.py"
   - "pyproject.toml"
-  - "scripts/alphauniverse_cosmos.py"
 ---
 
 # Pipeline

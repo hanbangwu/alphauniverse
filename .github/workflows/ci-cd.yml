@@ -15,8 +15,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3
       - run: |
-          uv run --extra build ruff check src benchmarks scripts tests modal_app.py
-          uv run --extra build ruff format --check src benchmarks scripts tests modal_app.py
+          uv run --extra build ruff check src benchmarks tests modal_app.py
+          uv run --extra build ruff format --check src benchmarks tests modal_app.py
       - run: uv run --extra build pytest
   docs:
     runs-on: ubuntu-latest

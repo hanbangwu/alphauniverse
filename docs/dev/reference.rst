@@ -16,8 +16,6 @@ generate_slot_index                 probabilities, probability_basis            
                                                                                 slot_menus_<modality>
 generate_whole_mode_index           probabilities, probability_basis            whole_mode_master_menu,
                                                                                 whole_mode_menus_<modality>
-generate_text_views                 the dataset, tokens, probabilities,         text_views, text_views_held_out
-                                    probability_basis, aion_prediction_<mode>
 train_text_projector                the dataset, tokens, probabilities,         text_projector,
                                     probability_basis, aion_prediction_<mode>,  text_views, text_views_held_out
                                     whole_mode_master_menu,
@@ -32,7 +30,7 @@ Every artifact with one row per galaxy holds them in dataset row order, and ever
 Features in code
 ----------------
 
-``src/alphauniverse/`` is the library: ``dataset``, ``encoding``, ``predictions``, ``search`` and ``text_search``, each with a ``build`` package for the artifacts search reads, ``config.py``, ``library.py`` with the public API and ``build.py``, which runs every build step in order.
+``src/alphauniverse/`` is the library: ``encoding``, ``predictions``, ``search`` and ``text_search``, each with an ``artifacts`` package for the artifacts search reads, ``config.py``, ``library.py`` with the public API and ``build.py``, which runs every build step in order.
 
 =========================== ========================================
 Feature                     Code
@@ -71,7 +69,7 @@ Artifacts
 
 ``text_views_held_out`` holds the views ``train_text_projector`` checks the projector against: one of every type available to each held-out galaxy, drawn from a random stream of their own, in the schema of ``text_views``.
 
-``text_projector`` holds the projector's weights, its ``state_dict``: a network that predicts a view's mean-subtracted, unit WeMM-Embedding embedding (1,024) from its type and the galaxy's mean vector in the type's AION modality, read back from the whole-mode index and standardized with that modality's mean and root-mean-square spread over the training galaxies, which it stores as ``offset`` and ``scale``. Each type's mean embedding comes from all of ``text_views``. It first runs ``generate_text_views``, then trains by squared error on all 1,000,000 stored views, read back in batches, for 100,000 steps of 512 views each, drawn so that every view type a galaxy has is as likely as any other, and keeps an exponential moving average of its weights, which it stores at the end. Its final report, the :term:`identification` of the held-out views, scoring each by its dot product with a galaxy's prediction for the view's type, goes to Weights & Biases.
+``text_projector`` holds the projector's weights, its ``state_dict``: a network that predicts a view's mean-subtracted, unit WeMM-Embedding embedding (1,024) from its type and the galaxy's mean vector in the type's AION modality, read back from the whole-mode index and standardized with that modality's mean and root-mean-square spread over the training galaxies, which it stores as ``offset`` and ``scale``. Each type's mean embedding comes from all of ``text_views``. It first runs ``generate_text_views``, then trains by squared error on all 1,000,000 stored views, read back in batches, for 100,000 steps of 512 views each, drawn so that every view type a galaxy has is as likely as any other, and keeps an exponential moving average of its weights, which it stores at the end. Its final report, the :term:`identification` of the held-out views, scoring each by its dot product with a galaxy's prediction for the view's type, is printed and goes to Weights & Biases.
 
 ``text_master_menu`` is a safetensors file holding ``all_centroids`` (clusters × 1,024, ``float16``) and ``query_mean``, the mean WeMM-Embedding embedding of the 10,080 generic queries, each embedded after the search prefix as every query is (``float32``, 1,024), which every query has subtracted before scoring. ``text_menus_all`` has the layout of the other menus, one row per galaxy and AION modality: the galaxy's :term:`text vector`, the mean of the projector's three kinds' predictions, less the modality's mean over galaxies and divided by the standard deviation of the modality's scores over every galaxy and generic query, in ``float16``. ``modality`` is the AION modality's position in ``alphauniverse.config.MODALITY_MODES``:
 
