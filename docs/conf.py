@@ -4,16 +4,12 @@
 # https://www.sphinx-doc.org/en/master/usage/configuration.html
 
 import dataclasses
-import sys
 from functools import partial
-from pathlib import Path
 
 import pyarrow as pa
 import sphinxcontrib.bibtex.plugin
 from sphinxcontrib.bibtex.style.referencing import BracketStyle
 from sphinxcontrib.bibtex.style.referencing.author_year import AuthorYearReferenceStyle
-
-sys.path.insert(0, Path(__file__).parents[1].resolve().as_posix())
 
 # -- Project information -----------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
@@ -27,10 +23,16 @@ author = "Hanbang Wu, Biprateep Dey, Nolan Koblischke, Joshua Speagle"
 
 extensions = [
     "sphinx.ext.autodoc",
+    "sphinx.ext.intersphinx",
     "sphinx.ext.napoleon",
     "sphinxcontrib.bibtex",
 ]
 autodoc_mock_imports = ["faiss", "sklearn", "torchvision"]
+intersphinx_mapping = {
+    "python": ("https://docs.python.org/3", None),
+    "numpy": ("https://numpy.org/doc/stable", None),
+    "astropy": ("https://docs.astropy.org/en/stable", None),
+}
 
 round_brackets = partial(BracketStyle, left="(", right=")")
 
@@ -64,7 +66,6 @@ html_theme_options = {
     "dark_logo": "alphauniverse-lockup-dark.svg",
     "sidebar_hide_name": True,
 }
-mathjax_path = "https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"
 
 
 def schema_block(app, what, name, obj, options, lines):
@@ -72,5 +73,11 @@ def schema_block(app, what, name, obj, options, lines):
         lines[:] = ["::", ""] + [f"   {line}" for line in str(obj).splitlines()]
 
 
+def drop_type_docstring(app, what, name, obj, options, lines):
+    if what == "data" and obj.__doc__ == type(obj).__doc__:
+        lines.clear()
+
+
 def setup(app):
     app.connect("autodoc-process-docstring", schema_block)
+    app.connect("autodoc-process-docstring", drop_type_docstring)

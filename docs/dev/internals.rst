@@ -1,10 +1,12 @@
-Reference
+Internals
 =========
 
 How it fits together
 --------------------
 
 Library code reads and writes each artifact only through that artifact's interface, a ``Protocol`` that returns the data as stored (for example ``alphauniverse.predictions.store.Predictions``); its file implementation keeps it under a root, a local directory or an ``fsspec`` URL, Lance tables through Lance's reader and safetensors arrays through ``fsspec``. :class:`alphauniverse.data.Data` holds the products the library reads at runtime, rooted at the Hugging Face repository the environment names; :class:`alphauniverse.build.Build` holds every product, rooted at the build's local output directory, and the dataset they are built from, and each build step takes it. A product appears only once written in full. :func:`alphauniverse.build.build` runs its steps in order; on Modal, ``generate_artifacts`` in ``modal_app.py`` runs it, started by hand.
+
+.. autofunction:: alphauniverse.build.build
 
 =================================== =========================================== =========================================
 Job                                 Reads                                       Writes
@@ -98,4 +100,4 @@ Tests and CI
 
 ``tests/`` repeats the folders of the code each file tests, so ``tests/library/search/test_pql.py`` tests ``src/alphauniverse/search/pql.py``. Tests check behavior, not result quality, which benchmarks measure. Tests replace each artifact's file implementation with an in-memory fake from ``tests/products.py`` and give the code under test the inputs it reads; ``tests/library/test_config.py`` checks that each file implementation reads back what its fake holds for the same input. AION and its codecs run at random weights, built from the configs of ``polymathic-ai/aion-base``; no test downloads weights. WeMM-Embedding and the observed views of ``generate_text_views`` are untested.
 
-Continuous integration lints and tests every pull request and builds these docs with warnings as errors. The Benchmark workflow, started by hand, runs on Modal either every speed benchmark with asv, attaching asv's results to the run, or one quality benchmark, which logs its measurements to W&B.
+Continuous integration lints and tests every pull request and builds these docs with warnings as errors. Read the Docs builds and publishes them from ``.readthedocs.yaml`` on every push, with the ``docs`` dependency group. The Benchmark workflow, started by hand, runs on Modal either every speed benchmark with asv, attaching asv's results to the run, or one quality benchmark, which logs its measurements to W&B.

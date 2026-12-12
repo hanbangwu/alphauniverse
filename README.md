@@ -17,7 +17,7 @@ import alphauniverse
 text_search_results = alphauniverse.search_by_text("a spiral galaxy with a bright bar")
 ```
 
-See the [library docs](docs/library/index.rst) for installing it and the data it reads.
+See the [documentation](https://alphauniverse.readthedocs.io) for installing it, the data it reads, and how each feature works.
 
 ## Web
 

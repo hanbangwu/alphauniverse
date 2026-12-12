@@ -17,3 +17,14 @@ Text vectors of different AION modalities score on different scales: text lies c
    s(g \mid t) = \max_a \frac{(v_{g,a} - \langle v_a \rangle) \cdot \tilde t}{\sigma_a}.
 
 Every galaxy's 30 calibrated vectors form one :term:`inverted file index`, with :math:`\lfloor 4\sqrt{N} \rfloor` clusters for :math:`N` vectors, searched as in :doc:`search` with 16 clusters per query. A galaxy none of whose vectors are in them is not ranked. Each mode's score is the same maximum over its AION modalities in the clusters searched.
+
+Using it
+--------
+
+.. code-block:: python
+
+   import alphauniverse
+
+   found = alphauniverse.search_by_text("a merging pair of galaxies with tidal tails", matches=10)
+
+``found.galaxies`` lists the matches, best first, ``found.scores`` their scores :math:`s(g \mid t)`, and ``found.modality_scores`` each mode's score, which shows whether a galaxy matched through its image, its spectrum or its catalog values. The first search loads WeMM-Embedding, which is best run on a GPU.

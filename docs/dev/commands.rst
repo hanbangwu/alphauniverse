@@ -1,5 +1,5 @@
-How-to guides
-=============
+Commands
+========
 
 Every command runs from the repository root and needs `uv <https://docs.astral.sh/uv/>`_.
 
@@ -37,6 +37,6 @@ Build this documentation
 
 .. code-block:: sh
 
-   uv run --extra build make -C docs html
+   uv run --group docs make -C docs html
 
 The site is written to ``docs/_build/html``. Any warning fails the build, as it does in CI.

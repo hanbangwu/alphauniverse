@@ -23,4 +23,4 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3
-      - run: uv run --extra build make -C docs html
+      - run: uv run --group docs make -C docs html

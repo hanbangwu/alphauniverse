@@ -230,22 +230,26 @@ build = [
     { name = "faiss-cpu" },
     { name = "faiss-gpu" },
     { name = "flash-linear-attention" },
-    { name = "furo" },
     { name = "matplotlib" },
     { name = "modal" },
     { name = "pytest" },
     { name = "ruff" },
     { name = "scikit-learn" },
     { name = "scipy" },
-    { name = "sphinx", version = "9.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.13'" },
-    { name = "sphinx", version = "9.2.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.13'" },
-    { name = "sphinxcontrib-bibtex" },
     { name = "threadpoolctl" },
     { name = "torch" },
     { name = "torchvision" },
     { name = "tqdm" },
     { name = "transformers", extra = ["kernels"] },
     { name = "wandb" },
+]
+
+[package.dev-dependencies]
+docs = [
+    { name = "furo" },
+    { name = "sphinx", version = "9.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.13'" },
+    { name = "sphinx", version = "9.2.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.13'" },
+    { name = "sphinxcontrib-bibtex" },
 ]
 
 [package.metadata]
@@ -258,7 +262,6 @@ requires-dist = [
     { name = "faiss-gpu", marker = "extra == 'build'", specifier = ">=1.14.3" },
     { name = "flash-linear-attention", marker = "extra == 'build'", specifier = ">=0.2.2" },
     { name = "fsspec", specifier = ">=2023.10.0" },
-    { name = "furo", marker = "extra == 'build'", specifier = ">=2024.1.29" },
     { name = "huggingface-hub", specifier = ">=0.25.0" },
     { name = "matplotlib", marker = "extra == 'build'", specifier = ">=3.10.0" },
     { name = "modal", marker = "extra == 'build'", specifier = ">=1.2.0" },
@@ -275,8 +278,6 @@ requires-dist = [
     { name = "scikit-learn", marker = "extra == 'build'", specifier = ">=1.6.0" },
     { name = "scipy", marker = "extra == 'build'", specifier = ">=1.15.0" },
     { name = "sentence-transformers", extras = ["image"], specifier = ">=6.0.0" },
-    { name = "sphinx", marker = "extra == 'build'", specifier = ">=7.3.2" },
-    { name = "sphinxcontrib-bibtex", marker = "extra == 'build'", specifier = ">=2.6.2" },
     { name = "threadpoolctl", marker = "extra == 'build'", specifier = ">=3.3.0" },
     { name = "tokenizers", specifier = ">=0.15.2" },
     { name = "torch", specifier = ">=2.5.0" },
@@ -287,6 +288,13 @@ requires-dist = [
     { name = "wandb", marker = "extra == 'build'", specifier = ">=0.17.2" },
 ]
 provides-extras = ["build"]
+
+[package.metadata.requires-dev]
+docs = [
+    { name = "furo", specifier = ">=2024.1.29" },
+    { name = "sphinx", specifier = ">=7.3.2" },
+    { name = "sphinxcontrib-bibtex", specifier = ">=2.6.2" },
+]
 
 [[package]]
 name = "annotated-doc"

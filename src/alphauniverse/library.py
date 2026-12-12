@@ -541,7 +541,10 @@ def saliency(
     ls_image, hsc_image, desi_spectrum, sdss_spectrum, ls_table, hsc_table, desi_table, sdss_table : array_like of bool, optional
         The selection, as in :func:`search_by_slot`.
     anywhere : collection of str
-        As in :func:`search_by_slot`, over a fixed sample of 512 galaxies.
+        Image and spectrum modes whose selection matches at any token
+        position, as :func:`search_by_slot` matches, rather than at the same
+        one. The correlation is then taken over a fixed sample of 512
+        galaxies.
 
     Returns
     -------

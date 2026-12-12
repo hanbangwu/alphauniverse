@@ -22,3 +22,22 @@ with :math:`r` the Pearson correlation over galaxies. A high :math:`\rho_c` mark
    :file: ../figures/query-maps.svg
 
 With **Any position**, :math:`A_c`, :math:`T` and :math:`C` use the best overlap anywhere in the other galaxy's image or spectrum, over a fixed random sample of 512 galaxies.
+
+Using it
+--------
+
+:func:`alphauniverse.saliency` takes a selection as :func:`alphauniverse.search_by_slot` does and returns :math:`\rho_c` at every slot of every mode, shaped like that mode's mask:
+
+.. code-block:: python
+
+   import matplotlib.pyplot as plt
+   import numpy as np
+
+   import alphauniverse
+
+   center = np.zeros(alphauniverse.IMAGE_TOKEN_GRID, bool)
+   center[10:14, 10:14] = True
+   maps = alphauniverse.saliency("<object_id>", ls_image=center)
+   plt.imshow(maps["ls_image"], cmap="RdBu_r", vmin=-1, vmax=1)
+
+``anywhere=["ls_image"]`` gives the map with **Any position**.

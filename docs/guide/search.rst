@@ -65,3 +65,32 @@ A catalog value and the redshift are each an AION modality of one slot. Each AIO
    \text{score}(g) = \max_{a \in A} \frac{m_{q,a} \cdot m_{g,a}}{\lVert m_{q,a} \rVert\, \lVert m_{g,a} \rVert}.
 
 The mean ignores where each slot sits.
+
+Using it
+--------
+
+:func:`alphauniverse.search_by_slot` takes the query galaxy and one boolean mask per mode, selecting its slots: a 24 × 24 grid of image cells, 272 spectral windows, or one entry per catalog value. To find galaxies with something like the center of a galaxy's Legacy Survey image anywhere in theirs:
+
+.. code-block:: python
+
+   import numpy as np
+
+   import alphauniverse
+
+   center = np.zeros(alphauniverse.IMAGE_TOKEN_GRID, bool)
+   center[10:14, 10:14] = True
+   found = alphauniverse.search_by_slot("<object_id>", ls_image=center, matches=10)
+
+``found.galaxies`` lists the query galaxy, then its matches, best first; ``found.scores`` holds their scores, ``found.maps`` the maps of each mode, and ``found.predicted`` the selected modes each galaxy lacks and was matched on AION's prediction of. Spectral windows are selected by wavelength:
+
+.. code-block:: python
+
+   start = (alphauniverse.SPECTRUM_START + np.arange(alphauniverse.SPECTRUM_TOKENS) * alphauniverse.SPECTRUM_TOKEN_WIDTH).value
+   window = (start >= 6500) & (start < 6700)  # observed Å
+   alphauniverse.search_by_slot("<object_id>", desi_spectrum=window, observed_only=True)
+
+``observed_only=True`` drops galaxies that lack a selected mode. :func:`alphauniverse.search_by_mode` compares whole modes, named as in :data:`alphauniverse.Mode`, and scores each galaxy by its best one:
+
+.. code-block:: python
+
+   alphauniverse.search_by_mode("<object_id>", ["ls_image", "desi_spectrum"], matches=10)

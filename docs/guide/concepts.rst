@@ -6,7 +6,7 @@ alphaUniverse runs every galaxy through AION :cite:p:`parker2025aion`, a :term:`
 AION works in two steps. It first compresses each observation into a short list of integers, its :term:`tokens <token>`, much as a lossy image format stores an image in fewer numbers. A :term:`transformer` then reads all of a galaxy's tokens together. alphaUniverse uses two of its outputs: an :term:`embedding` of each token, and a :term:`prediction` of what every token should be.
 
 .. raw:: html
-   :file: figures/aion-pipeline.svg
+   :file: ../figures/aion-pipeline.svg
 
 Tokens
 ------
@@ -36,4 +36,4 @@ For each token AION returns 768 numbers, its embedding, which describe the token
 Predictions
 -----------
 
-AION was trained by hiding some of a galaxy's tokens and predicting them from the rest. alphaUniverse asks it to predict every slot of every galaxy: at slot :math:`s` of galaxy :math:`g`, a probability :math:`p_{g,s}(t)` for each code :math:`t`. A peaked distribution means AION is confident; a flat one means it is not. AION also predicts observations the galaxy lacks, so a galaxy without a DESI spectrum still has a predicted one. Decompressing a prediction through the codec gives an :term:`AION prediction`, what AION expects the observation to look like. :doc:`methods/search` compares galaxies through these predictions.
+AION was trained by hiding some of a galaxy's tokens and predicting them from the rest. alphaUniverse asks it to predict every slot of every galaxy: at slot :math:`s` of galaxy :math:`g`, a probability :math:`p_{g,s}(t)` for each code :math:`t`. A peaked distribution means AION is confident; a flat one means it is not. AION also predicts observations the galaxy lacks, so a galaxy without a DESI spectrum still has a predicted one. Decompressing a prediction through the codec gives an :term:`AION prediction`, what AION expects the observation to look like. :doc:`search` compares galaxies through these predictions.
