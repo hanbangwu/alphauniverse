@@ -31,8 +31,10 @@ class Data:
 
 
 def hugging_face_root() -> str:
-    """``ALPHAUNIVERSE_DATA`` at ``ALPHAUNIVERSE_DATA_REVISION``, its latest when unset."""
-    root = f"hf://datasets/{os.environ['ALPHAUNIVERSE_DATA']}"
+    """``ALPHAUNIVERSE_DATA``, ``hanbangwu/alphauniverse`` when unset, at
+    ``ALPHAUNIVERSE_DATA_REVISION``, its latest when unset."""
+    repo = os.environ.get("ALPHAUNIVERSE_DATA", "hanbangwu/alphauniverse")
+    root = f"hf://datasets/{repo}"
     revision = os.environ.get("ALPHAUNIVERSE_DATA_REVISION")
     return f"{root}@{revision}" if revision else root
 

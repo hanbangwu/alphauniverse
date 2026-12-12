@@ -1,8 +1,10 @@
 [project]
 name = "alphauniverse"
-version = "0.0.1"
+version = "0.1.0a1"
 description = "Search engine for galaxies"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     { name = "Hanbang Wu", email = "hanbang.wu@mail.utoronto.ca" },
     { name = "Biprateep Dey", email = "b.dey@utoronto.ca" },

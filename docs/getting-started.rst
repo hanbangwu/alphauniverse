@@ -4,22 +4,16 @@ Getting started
 Install
 -------
 
-alphaUniverse needs Python 3.12 or later. Install it from GitHub:
+alphaUniverse needs Python 3.12 or later. Install it from PyPI:
 
 .. code-block:: sh
 
-   pip install git+https://github.com/hanbangwu/alphauniverse
+   pip install alphauniverse
 
 Data
 ----
 
-The library reads its data over HTTP from a Hugging Face dataset repository, named by the ``ALPHAUNIVERSE_DATA`` environment variable. Ours is ``hanbangwu/alphauniverse``:
-
-.. code-block:: sh
-
-   export ALPHAUNIVERSE_DATA=hanbangwu/alphauniverse
-
-``ALPHAUNIVERSE_DATA_REVISION`` pins a revision of it; the latest is read when it is unset. Each search reads only the parts of the data it needs. Galaxies are named by their Legacy Survey ``object_id``.
+The library reads its data over HTTP from the Hugging Face dataset repository ``hanbangwu/alphauniverse``. The ``ALPHAUNIVERSE_DATA`` environment variable names another one in its place. ``ALPHAUNIVERSE_DATA_REVISION`` pins a revision of it; the latest is read when it is unset. Each search reads only the parts of the data it needs. Galaxies are named by their Legacy Survey ``object_id``.
 
 A first search
 --------------
