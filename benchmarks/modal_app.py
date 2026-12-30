@@ -54,7 +54,7 @@ SERVING = {"cpu": 8, "memory": (4 * 1024, 32 * 1024)}
 SERVING_ENVIRONMENT = {"OPENBLAS_NUM_THREADS": "1"}
 EMBEDDER = {"gpu": "L4", "cpu": 2, "memory": (8 * 1024, 32 * 1024)}
 CPU_BENCHMARKS = (
-    r"^(slot_level_search|whole_mode_search|query_maps)\."
+    r"^(slot_level_search|whole_mode_search)\."
     r"|^text_search\.text_search_performance\.(timeraw_text_menu$|TextRanking\.)"
 )
 GPU_BENCHMARKS = (

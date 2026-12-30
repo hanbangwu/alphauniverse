@@ -5,7 +5,13 @@ import pyarrow as pa
 import pytest
 
 from alphauniverse.build import Build
-from alphauniverse.config import AION_MODALITIES, WIDTHS, tensor
+from alphauniverse.config import (
+    AION_MODALITIES,
+    QUERY_COLUMNS,
+    WIDTHS,
+    every_mode,
+    tensor,
+)
 from alphauniverse.encoding.artifacts import encode as encode_module
 from alphauniverse.predictions.store import dense_image_tokens
 from alphauniverse.search.artifacts.slot_index import generate_slot_index
@@ -54,7 +60,7 @@ def test_a_slot_vector_is_its_modality_s_embeddings_weighted_by_its_prediction(
     index: Build, mode: str, modality: str, column: int | None
 ) -> None:
     """A slot's vector is AION's token embedding table, as stored, weighted by the slot's predicted distribution, normalized."""
-    rows = index.predictions.take(np.arange(GALAXIES))
+    rows = index.predictions.take(np.arange(GALAXIES), every_mode(QUERY_COLUMNS))
     if column is None:
         probabilities = dense_image_tokens(rows, "ls", slice(None))
     else:

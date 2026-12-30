@@ -21,6 +21,7 @@ from alphauniverse.config import (
     MODE_SURVEYS,
     MODES,
     PLOT_INCHES,
+    QUERY_COLUMNS,
     REDSHIFT,
     SEED,
     SPECTRUM_MODES,
@@ -163,7 +164,10 @@ def realized(
         predicted = build.aion_predictions.prediction(mode, galaxies)
     elif kind == "sample":
         predicted = aion_predictions.sampled(
-            build.predictions.take(galaxies), mode, rng, fitted_basis(build.predictions)
+            build.predictions.take(galaxies, QUERY_COLUMNS[mode]),
+            mode,
+            rng,
+            fitted_basis(build.predictions),
         )
     if mode in IMAGE_MODES:
         survey = IMAGE_MODES[mode]

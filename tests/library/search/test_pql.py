@@ -1,10 +1,8 @@
 from collections.abc import Iterator
-from itertools import accumulate
 
 import numpy as np
 import pytest
 from aion.fourm.modality_info import MODALITY_INFO
-from aion.modalities import LegacySurveyImage
 
 from alphauniverse import data
 from alphauniverse.build import Build
@@ -14,12 +12,12 @@ from alphauniverse.config import (
     MODES,
     OBSERVATIONS,
     PROBABILITY_FLOOR,
-    REDSHIFT,
+    QUERY_COLUMNS,
     SPECTRUM_MODES,
     SPECTRUM_TOKEN_FLOOR,
     TABLE_MODES,
     TOP_CODES,
-    WIDTHS,
+    every_mode,
 )
 from alphauniverse.search import pql
 from tests.products import (
@@ -33,23 +31,6 @@ from tests.products import (
 )
 
 GALAXY = 0
-SELECTION = {
-    "ls_image": (0, 17, 300, 575),
-    "hsc_image": (5, 6, 7),
-    "desi_spectrum": (40, 41, 42),
-    "sdss_spectrum": (100,),
-    "table_values": (0, 2, 6, 15),
-}
-SELECTED = {
-    "ls_image": [0, 17, 300, 575],
-    "hsc_image": [5, 6, 7],
-    "desi_spectrum": [40, 41, 42],
-    "sdss_spectrum": [100],
-    REDSHIFT: [0],
-    "ls_table": [1, 5],
-    "hsc_table": [2],
-}
-OFFSETS = dict(zip(MODES, accumulate((0, *WIDTHS.values()))))
 
 
 @pytest.fixture(scope="module")
@@ -62,7 +43,7 @@ def store() -> Iterator[Build]:
 
 @pytest.fixture(scope="module")
 def stored(store: Build) -> ArrayRows:
-    return store.predictions.take(np.arange(GALAXIES))
+    return store.predictions.take(np.arange(GALAXIES), every_mode(QUERY_COLUMNS))
 
 
 def dense(rows: ArrayRows, mode: str, kept: int) -> np.ndarray:
@@ -113,11 +94,6 @@ def slot_agreements(rows: ArrayRows, mode: str, galaxy: int) -> np.ndarray:
 
 def best_overlaps(rows: ArrayRows, mode: str, galaxy: int, slots: list) -> np.ndarray:
     return floored(mode, dense(rows, mode, KEPT) @ own(rows, mode, galaxy)[slots].T)
-
-
-def best_agreements(rows: ArrayRows, mode: str, galaxy: int, slots: list) -> np.ndarray:
-    found = best_overlaps(rows, mode, galaxy, slots).max(axis=1)
-    return np.log(np.maximum(found, PROBABILITY_FLOOR))
 
 
 def peaks(rows: ArrayRows, mode: str, galaxy: int) -> np.ndarray:
@@ -207,66 +183,3 @@ def test_ranked_puts_the_query_first_and_drops_galaxies_lacking_a_required_obser
             if galaxy != 1 and COVERAGE["hsc"][galaxy]
         ],
     ]
-
-
-def agreement_values(rows: ArrayRows, galaxy: int) -> np.ndarray:
-    return np.concatenate(
-        [slot_agreements(rows, mode, galaxy) for mode in MODES], axis=1
-    )
-
-
-def selected_columns(selected: dict[str, list[int]]) -> np.ndarray:
-    return np.concatenate(
-        [OFFSETS[mode] + np.array(slots) for mode, slots in selected.items()]
-    )
-
-
-def partial_correlations(values: np.ndarray, chosen: np.ndarray) -> np.ndarray:
-    score = values[:, chosen].sum(axis=1)
-    control = (values.sum(axis=1) - score) / (values.shape[1] - len(chosen))
-    design = np.c_[np.ones(len(values)), control]
-
-    def residual(target: np.ndarray) -> np.ndarray:
-        return target - design @ np.linalg.lstsq(design, target)[0]
-
-    return np.array(
-        [
-            np.corrcoef(residual(score), residual(values[:, index]))[0, 1]
-            if np.ptp(values[:, index])
-            else 0
-            for index in range(values.shape[1])
-        ]
-    )
-
-
-def test_saliency_is_each_slot_s_partial_correlation_with_the_score_over_other_galaxies(
-    stored: ArrayRows,
-) -> None:
-    """Saliency is each slot's partial correlation with the score over other galaxies, and 0 where a slot never varies."""
-    values = np.delete(agreement_values(stored, GALAXY), GALAXY, axis=0)
-
-    found = pql.saliency(pql.Selection(galaxy=GALAXY, **SELECTION))
-
-    np.testing.assert_allclose(
-        found, partial_correlations(values, selected_columns(SELECTED)), atol=2e-4
-    )
-
-
-def test_position_independent_saliency_uses_each_slot_s_best_overlap(
-    stored: ArrayRows,
-) -> None:
-    """Anywhere saliency correlates over each slot's best overlap on the other galaxies."""
-    values = agreement_values(stored, GALAXY)
-    start = OFFSETS["ls_image"]
-    values[:, start : start + LegacySurveyImage.num_tokens] = best_agreements(
-        stored, "ls_image", GALAXY, list(range(LegacySurveyImage.num_tokens))
-    )
-
-    found = pql.saliency(
-        pql.Selection(galaxy=GALAXY, **SELECTION, anywhere=("ls_image",))
-    )
-
-    expected = partial_correlations(
-        np.delete(values, GALAXY, axis=0), selected_columns(SELECTED)
-    )
-    np.testing.assert_allclose(found, expected, atol=2e-4)

@@ -39,7 +39,6 @@ Feature                     Code
 =========================== ========================================
 Slot-level search           ``alphauniverse.search_by_slot``
 Whole-mode search           ``alphauniverse.search_by_mode``
-Query map                   ``alphauniverse.saliency``
 Text search                 ``alphauniverse.search_by_text``
 =========================== ========================================
 
@@ -55,7 +54,7 @@ Artifacts
 .. autofunction:: alphauniverse.config.store_schema
    :no-index:
 
-``probabilities`` is a table of AION's predictions at every slot, which full scans read in batches of ``config.PREDICTION_BATCH`` (256) galaxies. Image tokens keep their 64 most probable codes with their probabilities, the mass beyond the first 16 and the mass beyond all 64; search reads each galaxy's 16 most probable and spreads the rest evenly over the other codes, but the query galaxy's full 64; catalog values and the redshift keep every probability; spectrum tokens keep 256 coefficients on a per-survey PCA basis, quantized to 8 bits as ``offset + code × step``.
+``probabilities`` is a table of AION's predictions at every slot, which full scans read in batches of ``config.PREDICTION_BATCH`` (256) galaxies. Every read names its columns: ``config.QUERY_COLUMNS`` lists those that hold a mode's predictions in full, and ``config.MATCH_COLUMNS`` the fewer that a match is compared by. Image tokens keep their 64 most probable codes with their probabilities, the mass beyond the first 16 and the mass beyond all 64; search reads each galaxy's 16 most probable and spreads the rest evenly over the other codes, but the query galaxy's full 64; catalog values and the redshift keep every probability; spectrum tokens keep 256 coefficients on a per-survey PCA basis, quantized to 8 bits as ``offset + code × step``.
 
 .. autodata:: alphauniverse.config.PREDICTIONS
    :no-index:
@@ -98,6 +97,6 @@ A search reads a master menu whole, and from the menus, which filter on ``cluste
 Tests and CI
 ------------
 
-``tests/`` repeats the folders of the code each file tests, so ``tests/library/search/test_pql.py`` tests ``src/alphauniverse/search/pql.py``. Tests check behavior, not result quality, which benchmarks measure. Tests replace each artifact's file implementation with an in-memory fake from ``tests/products.py`` and give the code under test the inputs it reads; ``tests/library/test_config.py`` checks that each file implementation reads back what its fake holds for the same input. AION and its codecs run at random weights, built from the configs of ``polymathic-ai/aion-base``; no test downloads weights. WeMM-Embedding and the observed views of ``generate_text_views`` are untested.
+``tests/`` repeats the folders of the code each file tests, so ``tests/library/search/test_pql.py`` tests ``src/alphauniverse/search/pql.py``. Tests check behavior, not result quality, which benchmarks measure. Tests replace each artifact's file implementation with an in-memory fake from ``tests/products.py`` and give the code under test the inputs it reads; ``tests/library/test_config.py`` checks that the file implementations with significant logic of their own read back what their fakes hold for the same input, and that tables are written whole and in order. AION and its codecs run at random weights, built from the configs of ``polymathic-ai/aion-base``; no test downloads weights. WeMM-Embedding and the observed views of ``generate_text_views`` are untested.
 
 Continuous integration lints and tests every pull request and builds these docs with warnings as errors. Read the Docs builds and publishes them from ``.readthedocs.yaml`` on every push, with the ``docs`` dependency group. The Benchmark workflow, started by hand, runs on Modal either every speed benchmark with asv, attaching asv's results to the run, or one quality benchmark, which logs its measurements to W&B.

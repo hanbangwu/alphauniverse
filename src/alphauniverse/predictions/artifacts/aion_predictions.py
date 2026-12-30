@@ -20,12 +20,14 @@ from alphauniverse.config import (
     IMAGE_MODES,
     LS_BANDS,
     LS_ZERO_POINT,
+    QUERY_COLUMNS,
     REDSHIFT,
     SPECTRUM_MODES,
     TABLE_MODES,
     TOP_CODES,
     ImageSurvey,
     device,
+    every_mode,
 )
 from alphauniverse.encoding.artifacts import encode
 from alphauniverse.predictions import store as predictions
@@ -233,7 +235,8 @@ def aion_predictions(
 def generate_aion_predictions(build: "Build") -> None:
     torch.backends.cudnn.conv.fp32_precision = "ieee"
     with build.aion_predictions.writer() as writer:
-        for rows in tqdm(build.predictions.batches(), desc="aion_predictions"):
+        columns = ("object_id", *every_mode(QUERY_COLUMNS))
+        for rows in tqdm(build.predictions.batches(columns), desc="aion_predictions"):
             writer.write(
                 rows.object_ids(),
                 aion_predictions(rows, fitted_basis(build.predictions)),

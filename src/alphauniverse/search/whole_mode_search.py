@@ -4,7 +4,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from alphauniverse.config import AION_MODALITIES, galaxy_count
+from alphauniverse.config import AION_MODALITIES, QUERY_COLUMNS, galaxy_count
 from alphauniverse.data import data
 from alphauniverse.predictions.store import fitted_basis
 from alphauniverse.search import pql
@@ -29,7 +29,7 @@ def search(query: pql.ModeQuery) -> ModeResults:
     scored = np.full(galaxy_count(), -np.inf, np.float32)
     for mode in query.modes:
         embeddings = slot_embeddings(
-            data().predictions.take([query.galaxy]),
+            data().predictions.take([query.galaxy], QUERY_COLUMNS[mode]),
             mode,
             tables(mode),
             fitted_basis(data().predictions),
@@ -50,5 +50,5 @@ def search(query: pql.ModeQuery) -> ModeResults:
         galaxies,
         scored[galaxies],
         pql.predicted(query.modes, galaxies),
-        pql.maps(forms, pql.slot_peaks(forms), data().predictions.take(galaxies)),
+        pql.maps(forms, pql.slot_peaks(forms), pql.match_rows(galaxies)),
     )

@@ -5,7 +5,13 @@ import pyarrow as pa
 import pytest
 
 from alphauniverse.build import Build
-from alphauniverse.config import AION_MODALITIES, MODALITY_MODES, tensor
+from alphauniverse.config import (
+    AION_MODALITIES,
+    MODALITY_MODES,
+    QUERY_COLUMNS,
+    every_mode,
+    tensor,
+)
 from alphauniverse.encoding.artifacts import encode as encode_module
 from alphauniverse.predictions.store import dense_image_tokens
 from alphauniverse.search.artifacts.whole_mode_index import (
@@ -53,7 +59,7 @@ def test_a_galaxy_s_vector_is_the_mean_of_its_modality_s_weighted_embeddings(
     index: Build, mode: str, modality: str, column: int | None
 ) -> None:
     """A galaxy's vector is the mean over the modality's slots of AION's token embedding table, as stored, weighted by each slot's predicted distribution, unnormalized."""
-    rows = index.predictions.take(np.arange(GALAXIES))
+    rows = index.predictions.take(np.arange(GALAXIES), every_mode(QUERY_COLUMNS))
     if column is None:
         probabilities = dense_image_tokens(rows, "ls", slice(None))
     else:

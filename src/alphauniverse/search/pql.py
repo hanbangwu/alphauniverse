@@ -1,32 +1,28 @@
-import math
-from collections.abc import Callable, Iterable, Iterator
-from concurrent.futures import ThreadPoolExecutor
-from functools import lru_cache, partial
+from collections.abc import Iterable, Iterator
 from itertools import accumulate
-from threading import Lock
-from typing import Annotated, NamedTuple, Self, get_args
+from typing import Annotated, Self
 
 import numpy as np
-import pyarrow as pa
 import torch
 from aion.modalities import DESISpectrum, LegacySurveyImage
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphauniverse.config import (
     IMAGE_MODES,
+    MATCH_COLUMNS,
     MODE_SURVEYS,
     MODES,
     N_TABLE_VALUES,
     OBSERVATIONS,
     PROBABILITY_FLOOR,
-    SALIENCY_SAMPLE,
+    QUERY_COLUMNS,
     SPECTRUM_MODES,
     SPECTRUM_TOKEN_FLOOR,
     TABLE_MODES,
     WIDTHS,
     GalaxyIndex,
     ModeName,
-    TokenMode,
+    every_mode,
 )
 from alphauniverse.data import data
 from alphauniverse.encoding.store import observed
@@ -50,13 +46,8 @@ OFFSETS = {
     mode: end - WIDTHS[mode]
     for mode, end in zip(MODES, accumulate(WIDTHS.values()), strict=True)
 }
-WIDTH = sum(WIDTHS.values())
-AGREEMENT_GALAXIES = 8
-BATCH = 256
 CHUNK = 16
 BLOCK = 8192
-BUILDING = Lock()
-THREADS = pa.cpu_count()
 
 ImageTokens = Annotated[
     tuple[Annotated[int, Field(ge=0, lt=LegacySurveyImage.num_tokens)], ...],
@@ -83,20 +74,12 @@ class Selection(BaseModel):
         tuple[Annotated[int, Field(ge=0, lt=N_TABLE_VALUES)], ...],
         Field(max_length=N_TABLE_VALUES),
     ] = ()
-    anywhere: Annotated[
-        tuple[TokenMode, ...], Field(max_length=len(get_args(TokenMode)))
-    ] = ()
 
     @model_validator(mode="after")
     def selects_slots(self) -> Self:
-        selected = selection(self)
-        if not selected:
+        if not selection(self):
             raise ValueError(
                 "select at least one image token, spectrum token or table value"
-            )
-        if missing := set(self.anywhere) - selected.keys():
-            raise ValueError(
-                f"no selection in position-independent {', '.join(sorted(missing))}"
             )
         return self
 
@@ -111,12 +94,6 @@ class ModeQuery(BaseModel):
     modes: Annotated[frozenset[ModeName], Field(min_length=1)]
     observed_only: bool = False
     matches: Matches = 32
-
-
-class Agreements(NamedTuple):
-    values: np.ndarray
-    spread: np.ndarray
-    totals: np.ndarray
 
 
 def selection(query: Selection) -> dict[str, np.ndarray]:
@@ -174,6 +151,11 @@ def table_value_overlaps(
     return overlaps
 
 
+def match_rows(galaxies: np.ndarray) -> PredictionRows:
+    """The galaxies' predictions in every mode, as ``maps`` and ``basket_maps`` read them."""
+    return data().predictions.take(galaxies, every_mode(MATCH_COLUMNS))
+
+
 def query_forms(
     own: PredictionRows, selected: dict[str, np.ndarray | slice]
 ) -> dict[str, np.ndarray]:
@@ -192,7 +174,8 @@ def query_forms(
 
 def galaxy_forms(galaxy: int) -> dict[str, np.ndarray]:
     return query_forms(
-        data().predictions.take([galaxy]), dict.fromkeys(MODES, slice(None))
+        data().predictions.take([galaxy], every_mode(QUERY_COLUMNS)),
+        dict.fromkeys(MODES, slice(None)),
     )
 
 
@@ -249,25 +232,6 @@ def cross_overlaps(
         yield chunk, np.maximum(overlaps, SPECTRUM_TOKEN_FLOOR, out=overlaps)
 
 
-def threaded(
-    compute: Callable[[PredictionRows], np.ndarray], batches: list[PredictionRows]
-) -> np.ndarray:
-    with ThreadPoolExecutor(THREADS) as pool:
-        return np.concatenate(list(pool.map(compute, batches)))
-
-
-def slices(rows: PredictionRows) -> list[PredictionRows]:
-    size = math.ceil(rows.num_rows / THREADS)
-    return [rows.slice(start, size) for start in range(0, rows.num_rows, size)]
-
-
-def best_log_overlaps(rows: PredictionRows, mode: str, form: np.ndarray) -> np.ndarray:
-    best = np.empty((rows.num_rows, len(form)))
-    for chunk, overlaps in cross_overlaps(rows, mode, form):
-        best[chunk] = overlaps.max(axis=1)
-    return np.log(np.maximum(best, PROBABILITY_FLOOR, out=best))
-
-
 def basket_maps(
     galaxy: int,
     rows: PredictionRows,
@@ -275,7 +239,10 @@ def basket_maps(
     peaks: dict[str, np.ndarray],
 ) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
     shown, positions = {}, {}
-    for mode, form in query_forms(data().predictions.take([galaxy]), selected).items():
+    own = data().predictions.take(
+        [galaxy], every_mode({mode: QUERY_COLUMNS[mode] for mode in selected})
+    )
+    for mode, form in query_forms(own, selected).items():
         scale = np.exp(-peaks[mode])
         shown[mode] = np.empty((rows.num_rows, WIDTHS[mode]), np.float32)
         positions[mode] = np.empty((rows.num_rows, len(form)), np.int32)
@@ -298,50 +265,16 @@ def slot_peaks(forms: dict[str, np.ndarray]) -> np.ndarray:
     )
 
 
-@lru_cache(maxsize=AGREEMENT_GALAXIES)
-def agreements(galaxy: int) -> Agreements:
-    with BUILDING:
-        return built(galaxy)
-
-
 def agreement_rows(rows: PredictionRows, forms: dict[str, np.ndarray]) -> np.ndarray:
     return np.concatenate(
         [log_overlaps(rows, mode, slice(None), forms[mode]) for mode in MODES], axis=1
     )
 
 
-def built(galaxy: int) -> Agreements:
-    compute = partial(agreement_rows, forms=galaxy_forms(galaxy))
-    values = np.concatenate(
-        [threaded(compute, slices(rows)) for rows in data().predictions.batches()]
-    )
-    others = np.arange(len(values)) != galaxy
-    means = (values.sum(axis=0, dtype=np.float64) - values[galaxy]) / others.sum()
-    squares = np.zeros(WIDTH)
-    for start in range(0, len(values), BATCH):
-        block = values[start : start + BATCH].astype(np.float64) - means
-        squares += (block[others[start : start + BATCH]] ** 2).sum(axis=0)
-    return Agreements(
-        values, np.sqrt(squares / others.sum()), values.sum(axis=1, dtype=np.float64)
-    )
-
-
-def products(values: np.ndarray, weights: np.ndarray) -> np.ndarray:
-    total = np.zeros((values.shape[1], weights.shape[1]))
-    for start in range(0, len(values), BATCH):
-        stop = start + BATCH
-        total += values[start:stop].astype(np.float64).T @ weights[start:stop]
-    return total
-
-
 def selected_peaks(
     peaks: np.ndarray, selected: dict[str, np.ndarray]
 ) -> dict[str, np.ndarray]:
     return {mode: peaks[OFFSETS[mode] + slots] for mode, slots in selected.items()}
-
-
-def columns(selected: dict[str, np.ndarray]) -> np.ndarray:
-    return np.concatenate([OFFSETS[mode] + slots for mode, slots in selected.items()])
 
 
 def by_mode(values: np.ndarray) -> dict[str, np.ndarray]:
@@ -356,63 +289,6 @@ def maps(
     forms: dict[str, np.ndarray], peaks: np.ndarray, rows: PredictionRows
 ) -> dict[str, np.ndarray]:
     return by_mode(np.exp(agreement_rows(rows, forms) - peaks))
-
-
-def saliency(query: Selection) -> np.ndarray:
-    if query.anywhere:
-        found = sampled(query.galaxy, frozenset(query.anywhere))
-        others = np.ones(len(found.values), bool)
-    else:
-        found = agreements(query.galaxy)
-        others = np.arange(len(found.values)) != query.galaxy
-    return partial_correlations(
-        found.values, found.spread, found.totals, columns(selection(query)), others
-    )
-
-
-def saliency_sample(galaxy: int) -> np.ndarray:
-    others = np.delete(np.arange(data().predictions.count()), galaxy)
-    return np.random.default_rng(galaxy).choice(
-        others, min(SALIENCY_SAMPLE, len(others)), replace=False
-    )
-
-
-@lru_cache(maxsize=AGREEMENT_GALAXIES)
-def sampled(galaxy: int, anywhere: frozenset[str]) -> Agreements:
-    with BUILDING:
-        forms = galaxy_forms(galaxy)
-        parts = slices(data().predictions.take(saliency_sample(galaxy)))
-        values = threaded(partial(agreement_rows, forms=forms), parts).astype(
-            np.float64
-        )
-        for mode in anywhere:
-            values[:, OFFSETS[mode] : OFFSETS[mode] + WIDTHS[mode]] = threaded(
-                partial(best_log_overlaps, mode=mode, form=forms[mode]), parts
-            )
-        return Agreements(values, values.std(axis=0), values.sum(axis=1))
-
-
-def partial_correlations(
-    values: np.ndarray,
-    spread: np.ndarray,
-    totals: np.ndarray,
-    chosen: np.ndarray,
-    others: np.ndarray,
-) -> np.ndarray:
-    count = others.sum()
-    score = values[:, chosen].sum(axis=1, dtype=np.float64)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        control = (totals - score) / (WIDTH - len(chosen))
-        targets = np.c_[score, control]
-        targets = np.where(others[:, None], targets - targets[others].mean(axis=0), 0)
-        spreads = np.sqrt((targets**2).sum(axis=0) / count)
-        covariances = products(values, targets).T
-        with_score, with_control = covariances / (count * spread * spreads[:, None])
-        between = targets[:, 0] @ targets[:, 1] / (count * spreads.prod())
-        partial = (with_score - with_control * between) / np.sqrt(
-            (1 - with_control**2) * (1 - between**2)
-        )
-    return np.clip(np.nan_to_num(partial, nan=0), -1, 1).astype(np.float32)
 
 
 def predicted(modes: Iterable[str], galaxies: np.ndarray) -> list[list[str]]:

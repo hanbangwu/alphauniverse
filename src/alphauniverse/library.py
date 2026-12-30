@@ -4,11 +4,10 @@ from typing import Literal, get_args
 
 import astropy.units as u
 import numpy as np
-from astropy.table import Table
 from numpy.typing import ArrayLike
 
 from alphauniverse import config
-from alphauniverse.config import AION_SPECTRUM_GRID, REDSHIFT
+from alphauniverse.config import REDSHIFT
 from alphauniverse.data import data
 from alphauniverse.encoding.store import object_ids, rows
 from alphauniverse.search import pql, slot_level_search, whole_mode_search
@@ -19,10 +18,6 @@ from alphauniverse.text_search.text_search import (
 )
 
 GalaxyId = str
-
-ImageSurvey = Literal["ls", "hsc"]
-SpectrumSurvey = Literal["desi", "sdss"]
-TableSurvey = Literal["ls", "hsc", "desi", "sdss"]
 
 TokenMode = Literal["ls_image", "hsc_image", "desi_spectrum", "sdss_spectrum"]
 
@@ -186,91 +181,6 @@ def identified(found: np.ndarray) -> list[GalaxyId]:
     return object_ids(data().tokens).take(found).to_pylist()
 
 
-def predict_image(galaxy: GalaxyId, survey: ImageSurvey) -> np.ndarray:
-    """Return AION's prediction of a galaxy's image.
-
-    Parameters
-    ----------
-    galaxy : str
-        Legacy Survey ``object_id``.
-    survey : {"ls", "hsc"}
-        Legacy Survey (bands g, r, i, z) or HSC (bands g, r, i, z, y).
-
-    Returns
-    -------
-    numpy.ndarray
-        Flux of shape (bands, 96, 96) in the survey's units: the codec's
-        decoding of the expected latent under AION's predicted distribution at
-        every token.
-
-    Raises
-    ------
-    ValueError
-        If the galaxy is unknown.
-    """
-    return data().aion_predictions.prediction(f"{survey}_image", [row(galaxy)])[0]
-
-
-def predict_spectrum(galaxy: GalaxyId, survey: SpectrumSurvey) -> Table:
-    """Return AION's prediction of a galaxy's spectrum.
-
-    Parameters
-    ----------
-    galaxy : str
-        Legacy Survey ``object_id``.
-    survey : {"desi", "sdss"}
-        DESI or SDSS.
-
-    Returns
-    -------
-    astropy.table.Table
-        ``wavelength`` in Å on AION's grid and ``flux``: the codec's decoding of
-        the expected latent at every token. AION does not predict the overall
-        flux, so the flux is normalized.
-
-    Raises
-    ------
-    ValueError
-        If the galaxy is unknown.
-    """
-    return Table(
-        {
-            "wavelength": AION_SPECTRUM_GRID * u.AA,
-            "flux": data().aion_predictions.prediction(
-                f"{survey}_spectrum", [row(galaxy)]
-            )[0],
-        }
-    )
-
-
-def predict_tabular(galaxy: GalaxyId, survey: TableSurvey) -> Table:
-    """Return AION's prediction of a galaxy's scalars from one survey.
-
-    Parameters
-    ----------
-    galaxy : str
-        Legacy Survey ``object_id``.
-    survey : {"ls", "hsc", "desi", "sdss"}
-        ``"ls"`` and ``"hsc"`` give the columns of :data:`LS_TABLE_COLUMNS`
-        and :data:`HSC_TABLE_COLUMNS`. ``"desi"`` and ``"sdss"`` give the
-        redshift ``Z``: AION predicts one, the same for both.
-
-    Returns
-    -------
-    astropy.table.Table
-        One row: the median of AION's predicted distribution of each value.
-
-    Raises
-    ------
-    ValueError
-        If the galaxy is unknown.
-    """
-    names = {"ls": LS_TABLE_COLUMNS, "hsc": HSC_TABLE_COLUMNS}.get(survey, ("Z",))
-    mode = f"{survey}_table" if survey in ("ls", "hsc") else REDSHIFT
-    values = data().aion_predictions.prediction(mode, [row(galaxy)])[0]
-    return Table(rows=[values.tolist()], names=names)
-
-
 def slots(mask: ArrayLike, shape: tuple[int, ...], name: str) -> tuple[int, ...]:
     selected = np.asarray(mask, dtype=bool)
     if selected.shape != shape:
@@ -278,9 +188,7 @@ def slots(mask: ArrayLike, shape: tuple[int, ...], name: str) -> tuple[int, ...]
     return tuple(np.flatnonzero(selected).tolist())
 
 
-def selection(
-    galaxy: GalaxyId, masks: dict[str, ArrayLike | None], anywhere: Collection[str]
-) -> dict:
+def selection(galaxy: GalaxyId, masks: dict[str, ArrayLike | None]) -> dict:
     shapes = {
         "ls_image": IMAGE_TOKEN_GRID,
         "hsc_image": IMAGE_TOKEN_GRID,
@@ -309,7 +217,6 @@ def selection(
                 }
             )
         ),
-        "anywhere": tuple(anywhere),
     }
 
 
@@ -419,7 +326,7 @@ def search_by_slot(
     }
     found = slot_level_search.search(
         pql.Query(
-            **selection(galaxy, masks, ()),
+            **selection(galaxy, masks),
             observed_only=observed_only,
             matches=matches,
         )
@@ -513,59 +420,3 @@ def search_by_text(text: str, matches: int = 32) -> SearchByTextResults:
     return SearchByTextResults(
         identified(found.galaxies), found.scores, public(scores, INTERNAL_MODES)
     )
-
-
-def saliency(
-    galaxy: GalaxyId,
-    *,
-    ls_image: ArrayLike | None = None,
-    hsc_image: ArrayLike | None = None,
-    desi_spectrum: ArrayLike | None = None,
-    sdss_spectrum: ArrayLike | None = None,
-    ls_table: ArrayLike | None = None,
-    hsc_table: ArrayLike | None = None,
-    desi_table: ArrayLike | None = None,
-    sdss_table: ArrayLike | None = None,
-    anywhere: Collection[TokenMode] = (),
-) -> dict[Mode, np.ndarray]:
-    """Find which tokens of a galaxy go with matching a selection.
-
-    For every token, the partial correlation over other galaxies between their
-    agreement with the query galaxy at that token and their score on the
-    selection, removing their overall agreement with the query galaxy.
-
-    Parameters
-    ----------
-    galaxy : str
-        Legacy Survey ``object_id`` of the query galaxy.
-    ls_image, hsc_image, desi_spectrum, sdss_spectrum, ls_table, hsc_table, desi_table, sdss_table : array_like of bool, optional
-        The selection, as in :func:`search_by_slot`.
-    anywhere : collection of str
-        Image and spectrum modes whose selection matches at any token
-        position, as :func:`search_by_slot` matches, rather than at the same
-        one. The correlation is then taken over a fixed sample of 512
-        galaxies.
-
-    Returns
-    -------
-    dict of str to numpy.ndarray
-        One value per token: shape (24, 24) for images, (272,) for spectra and
-        (columns,) for scalars.
-
-    Raises
-    ------
-    ValueError
-        As :func:`search_by_slot`.
-    """
-    masks = {
-        "ls_image": ls_image,
-        "hsc_image": hsc_image,
-        "desi_spectrum": desi_spectrum,
-        "sdss_spectrum": sdss_spectrum,
-        "ls_table": ls_table,
-        "hsc_table": hsc_table,
-        "desi_table": desi_table,
-        "sdss_table": sdss_table,
-    }
-    found = pql.saliency(pql.Selection(**selection(galaxy, masks, anywhere)))
-    return by_modality(pql.by_mode(found))

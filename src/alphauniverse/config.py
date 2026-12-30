@@ -5,6 +5,7 @@ import shutil
 from collections.abc import Iterator
 from contextlib import contextmanager
 from functools import cache
+from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal, get_args
 
@@ -218,7 +219,6 @@ TOP_CODES = 64
 KEPT = 16
 PROBABILITY_FLOOR = float(np.finfo(np.float32).tiny)
 SPECTRUM_TOKEN_FLOOR = 0.1 / MODALITY_INFO["tok_spectrum_desi"]["vocab_size"]
-SALIENCY_SAMPLE = 512
 SPECTRUM_TOKEN_RANK = 256
 IMAGE_MODES = {f"{survey}_image": survey for survey in get_args(ImageSurvey)}
 SPECTRUM_MODES = {f"{survey}_spectrum": survey for survey in get_args(SpectrumSurvey)}
@@ -364,6 +364,31 @@ PREDICTIONS = pa.schema(
         )
     ]
 )
+
+MATCH_COLUMNS: dict[str, tuple[str, ...]] = (
+    {
+        mode: (f"{survey}_codes", f"{survey}_probabilities", f"{survey}_rest")
+        for mode, survey in IMAGE_MODES.items()
+    }
+    | {
+        mode: (f"{survey}_coefficients", f"{survey}_offsets", f"{survey}_steps")
+        for mode, survey in SPECTRUM_MODES.items()
+    }
+    | {mode: (column,) for mode, (column, _, _) in TABLE_MODES.items()}
+)
+QUERY_COLUMNS = MATCH_COLUMNS | {
+    mode: (
+        *MATCH_COLUMNS[mode],
+        f"{survey}_query_codes",
+        f"{survey}_query_probabilities",
+        f"{survey}_tails",
+    )
+    for mode, survey in IMAGE_MODES.items()
+}
+
+
+def every_mode(columns: dict[str, tuple[str, ...]]) -> tuple[str, ...]:
+    return tuple(chain.from_iterable(columns.values()))
 
 
 def artifact(root: str, role: str) -> str:

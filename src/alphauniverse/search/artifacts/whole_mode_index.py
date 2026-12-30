@@ -50,6 +50,7 @@ def generate_whole_mode_index(build: "Build") -> None:
         tables = embedding_tables(modalities).to(device(), torch.float32)
         every_galaxy(
             build.predictions,
+            mode,
             partial(
                 galaxy_means,
                 mode=mode,

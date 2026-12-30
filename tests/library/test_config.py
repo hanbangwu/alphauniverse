@@ -6,8 +6,7 @@ import pyarrow as pa
 import pytest
 
 from alphauniverse import config
-from alphauniverse.config import MODES, TEXT_VIEWS, WEMM_DIM
-from alphauniverse.encoding.store import CellFiles
+from alphauniverse.config import MODES
 from alphauniverse.predictions import store as predictions_store
 from alphauniverse.predictions.store import (
     AionPredictionFiles,
@@ -16,9 +15,7 @@ from alphauniverse.predictions.store import (
 )
 from alphauniverse.search.store import SLOT_MENU, IndexFiles
 from alphauniverse.text_search.artifacts.text_projector import TextProjectorFiles
-from alphauniverse.text_search.artifacts.text_views import TextViewFiles
 from tests.products import (
-    COVERAGE,
     GALAXIES,
     IMAGE_FIELDS,
     SPECTRUM_FIELDS,
@@ -27,7 +24,6 @@ from tests.products import (
     forget,
     identifiers,
     write_predictions,
-    write_tokens,
 )
 
 ACCESSORS = {
@@ -55,18 +51,6 @@ def assert_same_rows(found: PredictionRows, expected: ArrayRows) -> None:
             np.testing.assert_array_equal(values, reference, err_msg=accessor)
 
 
-def test_stored_cells_read_back_as_written(root: str) -> None:
-    """A store reads back each galaxy's id and cells, null where unobserved, in order."""
-    write_tokens(CellFiles(root, "tokens"))
-    stored = CellFiles(root, "tokens")
-
-    assert stored.count() == GALAXIES
-    assert stored.object_ids().to_pylist() == identifiers(GALAXIES)
-    for survey, present in COVERAGE.items():
-        found = stored.cells(survey).to_pylist()
-        assert [cell is not None for cell in found] == present
-
-
 def test_stored_predictions_read_back_as_written_in_batches_and_any_order(
     root: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -76,31 +60,19 @@ def test_stored_predictions_read_back_as_written_in_batches_and_any_order(
     expected = ArrayRows.from_records(records)
     stored = PredictionFiles(root)
 
-    batches = list(stored.batches())
+    columns = ("object_id", *config.every_mode(config.QUERY_COLUMNS))
     galaxies = np.array([4, 0, 5, 2])
 
     assert stored.count() == GALAXIES
-    assert [batch.num_rows for batch in batches] == [4, 2]
-    for start, batch in zip((0, 4), batches, strict=True):
+    start = 0
+    for batch in stored.batches(columns):
         assert_same_rows(batch, expected.slice(start, batch.num_rows))
-    assert_same_rows(stored.take(galaxies), expected.taken(galaxies))
-    assert_same_rows(stored.take(galaxies).slice(1, 2), expected.taken(galaxies[1:3]))
-
-
-def test_a_spectrum_basis_reads_back_as_written(root: str) -> None:
-    """Each spectrum survey's mean and directions read back as written."""
-    rng = np.random.default_rng(0)
-    fitted = {
-        survey: (rng.random(4), rng.random((5, 4)).T.copy().T)
-        for survey in config.SPECTRUM_MODES.values()
-    }
-    PredictionFiles(root).save_basis(fitted)
-
-    for survey, pair in fitted.items():
-        for found, expected in zip(
-            PredictionFiles(root).basis(survey), pair, strict=True
-        ):
-            np.testing.assert_array_equal(found, expected)
+        start += batch.num_rows
+    assert start == GALAXIES
+    assert_same_rows(stored.take(galaxies, columns), expected.taken(galaxies))
+    assert_same_rows(
+        stored.take(galaxies, columns).slice(1, 2), expected.taken(galaxies[1:3])
+    )
 
 
 def test_aion_predictions_read_back_as_written_in_any_order(root: str) -> None:
@@ -165,27 +137,24 @@ def test_an_index_reads_back_only_the_clusters_asked_for(root: str) -> None:
     assert stored.menus("tok_z", [2, 0]).num_rows == 5
 
 
-def test_text_views_read_back_in_order_and_held_out_views_apart(root: str) -> None:
-    """Appended text views read back in order, and the held-out views alone."""
-    held, *parts = (
-        pa.table(
-            {
-                "object_id": [f"galaxy-{part}"],
-                "view_type": pa.array([1], pa.int8()),
-                "embedding": [np.full(WEMM_DIM, part, np.float16)],
-            },
-            schema=TEXT_VIEWS,
-        )
-        for part in range(3)
-    )
-    stored = TextViewFiles(root)
+def test_a_table_written_as_several_fragments_keeps_every_row_in_order(
+    root: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Batches flushed as separate fragments, and those left over at the end, are committed as one table in the order written."""
+    schema = pa.schema([pa.field("galaxy", pa.int64())])
+    batches = [
+        pa.record_batch({"galaxy": np.arange(start, start + 2)}, schema=schema)
+        for start in range(0, 10, 2)
+    ]
+    monkeypatch.setattr(config, "FRAGMENT_BYTES", 2 * batches[0].nbytes)
 
-    stored.save_held_out(held)
-    for table in parts:
-        stored.append(table)
+    with config.table_writer(root, "tokens", schema) as writer:
+        for batch in batches:
+            writer.write_batch(batch)
 
-    assert stored.held_out().equals(held)
-    assert pa.concat_tables(stored.views()).equals(pa.concat_tables(parts))
+    stored = config.stored_table(root, "tokens")
+    assert len(stored.get_fragments()) == 3
+    assert stored.to_table().column("galaxy").to_pylist() == list(range(10))
 
 
 def test_a_product_interrupted_while_written_does_not_exist(root: str) -> None:

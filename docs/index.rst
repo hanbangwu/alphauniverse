@@ -1,7 +1,7 @@
 alphaUniverse
 =============
 
-alphaUniverse is a Python library for searching the galaxies of the COSMOS field through AION :cite:p:`parker2025aion`, Polymathic AI's foundation model for astronomy: by parts of a galaxy's image, spectrum or catalog values, by whole surveys, or in plain English, and reading what AION expects each galaxy to look like. :doc:`getting-started` installs it and runs a first search; :doc:`guide/concepts` explains what AION does, assuming no machine-learning background.
+alphaUniverse is a Python library for searching the galaxies of the COSMOS field through AION :cite:p:`parker2025aion`, Polymathic AI's foundation model for astronomy: by parts of a galaxy's image, spectrum or catalog values, by whole surveys, or in plain English. :doc:`getting-started` installs it and runs a first search; :doc:`guide/concepts` explains what AION does, assuming no machine-learning background.
 
 The `alphaUniverse website <https://alphauniverse.aiforscientists.org>`_ is built on the library.
 
@@ -30,9 +30,7 @@ It also reads one spectroscopic redshift per galaxy: DESI's if unflagged and at 
 
    guide/concepts
    guide/search
-   guide/query-maps
    guide/text-search
-   guide/predictions
 
 .. toctree::
    :caption: Reference

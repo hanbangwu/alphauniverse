@@ -18,7 +18,7 @@ The library reads its data over HTTP from the Hugging Face dataset repository ``
 A first search
 --------------
 
-Find galaxies from a description, then read what AION predicts for the best match:
+Find galaxies from a description, then more galaxies like the best match:
 
 .. code-block:: python
 
@@ -27,7 +27,6 @@ Find galaxies from a description, then read what AION predicts for the best matc
    found = alphauniverse.search_by_text("a spiral galaxy with a bright bar", matches=10)
    best = found.galaxies[0]
 
-   alphauniverse.predict_tabular(best, "desi")  # predicted redshift
    alphauniverse.search_by_mode(best, ["ls_image"], matches=10).galaxies
 
 Text search loads a 9-billion-parameter model on first use and is best run on a GPU; every other function runs on a CPU. The :doc:`guide/concepts` page explains what AION does, and each page of the user guide explains one feature and shows how to use it.

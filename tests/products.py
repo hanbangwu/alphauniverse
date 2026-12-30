@@ -1,5 +1,5 @@
 import sys
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from itertools import batched
 
@@ -83,6 +83,18 @@ class FakeCells:
             [pa.array([row.get(survey) for row in self.rows], self.type)]
         )
 
+    def take(self, survey: str, galaxies: ArrayLike) -> pa.Array:
+        return self.cells(survey).combine_chunks().take(pa.array(galaxies))
+
+    def batches(self, columns: Sequence[str]) -> Iterator[pa.RecordBatch]:
+        table = pa.table(
+            {
+                name: self.object_ids() if name == "object_id" else self.cells(name)
+                for name in columns
+            }
+        )
+        yield from table.combine_chunks().to_batches(max_chunksize=BATCH)
+
     @contextmanager
     def writer(self) -> Iterator["FakeCells"]:
         self.rows = []
@@ -105,6 +117,18 @@ SPECTRUM_FIELDS = {
     "spectrum_coefficients": ("coefficients", SPECTRUM_TOKEN_RANK),
     "spectrum_offsets": ("offsets", None),
     "spectrum_steps": ("steps", None),
+}
+COLUMN_NAMES = {
+    **{
+        (accessor, survey): f"{survey}_{name}"
+        for surveys, fields in (
+            (IMAGE_MODES, IMAGE_FIELDS),
+            (SPECTRUM_MODES, SPECTRUM_FIELDS),
+        )
+        for survey in surveys.values()
+        for accessor, (name, _) in fields.items()
+    },
+    **{("table_values", mode): column for mode, (column, _, _) in TABLE_MODES.items()},
 }
 
 
@@ -144,6 +168,16 @@ class ArrayRows:
         return ArrayRows(
             {key: value[galaxies] for key, value in self.fields.items()},
             self.ids[galaxies],
+        )
+
+    def named(self, columns: Sequence[str]) -> "ArrayRows":
+        return ArrayRows(
+            {
+                (accessor, key): value
+                for (accessor, key), value in self.fields.items()
+                if COLUMN_NAMES[accessor, key] in columns
+            },
+            self.ids,
         )
 
     def slice(self, start: int, length: int) -> "ArrayRows":
@@ -194,12 +228,12 @@ class FakePredictions:
     def count(self) -> int:
         return self.rows.num_rows
 
-    def batches(self) -> Iterator[ArrayRows]:
+    def batches(self, columns: Sequence[str]) -> Iterator[ArrayRows]:
         for start in range(0, self.count(), BATCH):
-            yield self.rows.slice(start, BATCH)
+            yield self.rows.named(columns).slice(start, BATCH)
 
-    def take(self, galaxies: ArrayLike) -> ArrayRows:
-        return self.rows.taken(np.asarray(galaxies))
+    def take(self, galaxies: ArrayLike, columns: Sequence[str]) -> ArrayRows:
+        return self.rows.named(columns).taken(np.asarray(galaxies))
 
     def basis(self, survey: str) -> tuple[np.ndarray, np.ndarray]:
         return self.bases[survey]

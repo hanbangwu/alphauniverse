@@ -9,7 +9,6 @@
 
 - **Slot-level and whole-mode search**: pick image regions, wavelengths and catalog values of a galaxy in any of its surveys, or whole surveys, and rank every galaxy by predictive query likelihood over AION's predictions.
 - **Text search**: search galaxies in natural language.
-- **Predictions**: read what AION expects a galaxy's image, spectrum and catalog values to be, including in surveys that never observed it.
 
 ```python
 import alphauniverse

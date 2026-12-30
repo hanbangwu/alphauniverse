@@ -54,7 +54,7 @@ def chunks(galaxies: np.ndarray) -> list[np.ndarray]:
 
 
 def own_codes(mode: str, galaxies: np.ndarray, first: int, count: int) -> np.ndarray:
-    cells = observations.taken(data().tokens.cells(MODE_SURVEYS[mode]), galaxies)
+    cells = data().tokens.take(MODE_SURVEYS[mode], galaxies)
     codes = pc.list_slice(cells, first, first + count).flatten().to_numpy()
     return codes.reshape(len(galaxies), count).astype(np.int64)
 

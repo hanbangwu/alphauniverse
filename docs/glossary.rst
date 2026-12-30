@@ -37,9 +37,6 @@ Glossary
    mode
       One kind of observation from one survey: the Legacy Survey or HSC image, the DESI or SDSS spectrum, the Legacy Survey or HSC catalog values, or the redshift.
 
-   partial correlation
-      The correlation between two quantities after removing, from each, the part a third quantity explains linearly. See :doc:`guide/query-maps`.
-
    prediction
       The probability AION assigns to each :term:`code` at a :term:`slot`, given the galaxy's tokens. See :doc:`guide/concepts`.
 
@@ -53,7 +50,7 @@ Glossary
       A position a :term:`token` can occupy: one image cell, one spectral window, one catalog value or the redshift. A galaxy has 1,722.
 
    AION prediction
-      A galaxy's :term:`prediction` in one :term:`mode` turned back into an observation by the mode's :term:`codec`: an image, a spectrum's shape, or a catalog value or redshift. See :doc:`guide/predictions`.
+      A galaxy's :term:`prediction` in one :term:`mode` turned back into an observation by the mode's :term:`codec`: an image, a spectrum's shape, or a catalog value or redshift. See :doc:`guide/concepts`.
 
    text vector
       A galaxy's predicted place in :term:`WeMM-Embedding`'s space for one :term:`AION modality`: the average, over its observation, :term:`AION prediction` and a sample, of where its :term:`views <view>` of that modality are predicted to lie. See :doc:`guide/text-search`.

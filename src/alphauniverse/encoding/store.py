@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from functools import cache, cached_property
 from typing import Protocol
@@ -7,6 +7,7 @@ import lance
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
+from numpy.typing import ArrayLike
 
 from alphauniverse.config import (
     STORE_COLUMNS,
@@ -42,6 +43,14 @@ class Cells(Protocol):
         """Each galaxy's cell for a column of ``STORE_COLUMNS``."""
         ...
 
+    def take(self, survey: str, galaxies: ArrayLike) -> pa.Array:
+        """The galaxies' cells for a column, in the order given, read without the others."""
+        ...
+
+    def batches(self, columns: Sequence[str]) -> Iterator[pa.RecordBatch]:
+        """Every galaxy's ``columns``, in batches of ``BATCH``, read as iterated."""
+        ...
+
     def writer(self) -> AbstractContextManager[CellWriter]:
         """Write the store, a list of rows of ``object_id`` and cells at a time.
 
@@ -75,6 +84,13 @@ class CellFiles:
     def cells(self, survey: str) -> pa.ChunkedArray:
         return self.dataset.to_table(columns=[survey]).column(survey)
 
+    def take(self, survey: str, galaxies: ArrayLike) -> pa.Array:
+        found = self.dataset.take(np.asarray(galaxies), columns=[survey])
+        return found.column(survey).combine_chunks()
+
+    def batches(self, columns: Sequence[str]) -> Iterator[pa.RecordBatch]:
+        return self.dataset.to_batches(columns=list(columns), batch_size=BATCH)
+
     @contextmanager
     def writer(self) -> Iterator[CellWriter]:
         schema = store_schema(self.role)
@@ -101,15 +117,5 @@ def observed(tokens: Cells, column: str) -> np.ndarray:
 
 
 def galaxy_rows(store: Cells) -> Iterator[dict]:
-    identifiers = store.object_ids()
-    columns = {survey: store.cells(survey) for survey in STORE_COLUMNS}
-    for start in range(0, store.count(), BATCH):
-        names = identifiers.slice(start, BATCH).to_pylist()
-        cells = {
-            survey: column.slice(start, BATCH).to_pylist()
-            for survey, column in columns.items()
-        }
-        for index, name in enumerate(names):
-            yield {"object_id": name} | {
-                survey: values[index] for survey, values in cells.items()
-            }
+    for batch in store.batches(("object_id", *STORE_COLUMNS)):
+        yield from batch.to_pylist()

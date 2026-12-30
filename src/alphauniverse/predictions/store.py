@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from functools import cache, cached_property
 from typing import Protocol
@@ -79,12 +79,17 @@ class Predictions(Protocol):
 
     def count(self) -> int: ...
 
-    def batches(self) -> Iterator[PredictionRows]:
-        """Every galaxy, in batches of ``config.PREDICTION_BATCH``, read as iterated."""
+    def batches(self, columns: Sequence[str]) -> Iterator[PredictionRows]:
+        """Every galaxy's ``columns`` of ``config.PREDICTIONS``, in batches of
+        ``config.PREDICTION_BATCH``, read as iterated.
+
+        ``config.QUERY_COLUMNS`` names the columns that hold a mode's predictions
+        in full, and ``config.MATCH_COLUMNS`` those a match is compared by.
+        """
         ...
 
-    def take(self, galaxies: ArrayLike) -> PredictionRows:
-        """The galaxies' predictions, in the order given."""
+    def take(self, galaxies: ArrayLike, columns: Sequence[str]) -> PredictionRows:
+        """The galaxies' ``columns``, named as for ``batches``, in the order given."""
         ...
 
     def basis(self, survey: str) -> tuple[np.ndarray, np.ndarray]:
@@ -201,12 +206,14 @@ class PredictionFiles:
     def count(self) -> int:
         return self.dataset.count_rows()
 
-    def batches(self) -> Iterator[PredictionRows]:
-        for batch in self.dataset.to_batches(batch_size=PREDICTION_BATCH):
+    def batches(self, columns: Sequence[str]) -> Iterator[PredictionRows]:
+        for batch in self.dataset.to_batches(
+            columns=list(columns), batch_size=PREDICTION_BATCH
+        ):
             yield ArrowRows(batch)
 
-    def take(self, galaxies: ArrayLike) -> PredictionRows:
-        return ArrowRows(self.dataset.take(np.asarray(galaxies)))
+    def take(self, galaxies: ArrayLike, columns: Sequence[str]) -> PredictionRows:
+        return ArrowRows(self.dataset.take(np.asarray(galaxies), columns=list(columns)))
 
     def basis(self, survey: str) -> tuple[np.ndarray, np.ndarray]:
         return self.bases[f"{survey}_mean"], self.bases[f"{survey}_directions"]

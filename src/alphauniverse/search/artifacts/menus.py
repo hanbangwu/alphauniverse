@@ -6,7 +6,7 @@ import numpy as np
 import torch
 from tqdm import tqdm
 
-from alphauniverse.config import SEED
+from alphauniverse.config import QUERY_COLUMNS, SEED
 from alphauniverse.encoding.artifacts import encode
 from alphauniverse.predictions.store import PredictionRows, Predictions
 from alphauniverse.search.store import VectorIndex
@@ -25,12 +25,13 @@ def embedding_tables(modalities: tuple[str, ...]) -> torch.Tensor:
 @torch.inference_mode()
 def every_galaxy(
     store: Predictions,
+    mode: str,
     vectors: Callable[[PredictionRows], torch.Tensor],
     found: np.ndarray,
 ) -> np.ndarray:
-    """Write every galaxy's ``vectors`` into ``found``, in galaxy order."""
+    """Write every galaxy's ``vectors`` in a mode into ``found``, in galaxy order."""
     start = 0
-    for batch in tqdm(store.batches()):
+    for batch in tqdm(store.batches(QUERY_COLUMNS[mode])):
         for offset in range(0, batch.num_rows, CHUNK):
             rows = batch.slice(offset, CHUNK)
             found[start : start + rows.num_rows] = vectors(rows).numpy(force=True)

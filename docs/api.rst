@@ -14,22 +14,11 @@ Search
 
 .. autofunction:: alphauniverse.search_by_text
 
-.. autofunction:: alphauniverse.saliency
-
 .. autoclass:: alphauniverse.SearchBySlotResults
 
 .. autoclass:: alphauniverse.SearchByModeResults
 
 .. autoclass:: alphauniverse.SearchByTextResults
-
-Predictions
------------
-
-.. autofunction:: alphauniverse.predict_image
-
-.. autofunction:: alphauniverse.predict_spectrum
-
-.. autofunction:: alphauniverse.predict_tabular
 
 Names
 -----
@@ -59,8 +48,8 @@ Constants
 
 .. autodata:: alphauniverse.LS_TABLE_COLUMNS
 
-   The order of the Legacy Survey catalog values in masks and predictions.
+   The order of the Legacy Survey catalog values in masks and maps.
 
 .. autodata:: alphauniverse.HSC_TABLE_COLUMNS
 
-   The order of the HSC catalog values in masks and predictions.
+   The order of the HSC catalog values in masks and maps.

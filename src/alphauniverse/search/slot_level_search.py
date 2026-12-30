@@ -9,6 +9,7 @@ from alphauniverse.config import (
     AION_MODALITIES,
     IMAGE_MODES,
     PROBED_CLUSTERS,
+    QUERY_COLUMNS,
     SPECTRUM_MODES,
     device,
     galaxy_count,
@@ -98,7 +99,7 @@ def matched(
 def mode_scores(galaxy: int, mode: str, slots: np.ndarray) -> np.ndarray:
     queries = F.normalize(
         slot_embeddings(
-            data().predictions.take([galaxy]),
+            data().predictions.take([galaxy], QUERY_COLUMNS[mode]),
             mode,
             tables(mode),
             fitted_basis(data().predictions),
@@ -127,7 +128,7 @@ def search(query: pql.Query) -> SlotResults:
     galaxies = galaxies[(galaxies == query.galaxy) | np.isfinite(scored[galaxies])]
     forms = pql.galaxy_forms(query.galaxy)
     peaks = pql.slot_peaks(forms)
-    rows = data().predictions.take(galaxies)
+    rows = pql.match_rows(galaxies)
     tokens = {
         mode: slots
         for mode, slots in selected.items()

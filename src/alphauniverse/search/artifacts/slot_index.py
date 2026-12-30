@@ -38,6 +38,7 @@ def generate_slot_index(build: "Build") -> None:
         on_device = tables.to(device(), torch.float32)
         vectors = every_galaxy(
             build.predictions,
+            mode,
             partial(
                 unit_embeddings,
                 mode=mode,

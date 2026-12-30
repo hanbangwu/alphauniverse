@@ -1,17 +1,12 @@
 from collections.abc import Iterator
 
-import astropy.units as u
 import numpy as np
-import pyarrow as pa
 import pytest
 
 import alphauniverse
 from alphauniverse import library
 from alphauniverse.build import Build
 from alphauniverse.config import (
-    AION_SPECTRUM_GRID,
-    HSC_BANDS,
-    LS_BANDS,
     MODALITY_MODES,
     MODES,
     REDSHIFT,
@@ -25,22 +20,12 @@ from alphauniverse.text_search.text_search import TextQuery, text_search
 from tests.products import (
     GALAXIES,
     fakes,
-    identifiers,
     using,
     write_predictions,
     write_tokens,
 )
 
 QUERY = "galaxy-0"
-SHAPES = {
-    "ls_image": (len(LS_BANDS), 96, 96),
-    "hsc_image": (len(HSC_BANDS), 96, 96),
-    "desi_spectrum": (len(AION_SPECTRUM_GRID),),
-    "sdss_spectrum": (len(AION_SPECTRUM_GRID),),
-    REDSHIFT: (1,),
-    "ls_table": (len(alphauniverse.LS_TABLE_COLUMNS),),
-    "hsc_table": (len(alphauniverse.HSC_TABLE_COLUMNS),),
-}
 MAP_SHAPES = {
     "ls_image": alphauniverse.IMAGE_TOKEN_GRID,
     "hsc_image": alphauniverse.IMAGE_TOKEN_GRID,
@@ -61,20 +46,6 @@ def store(random_weights: None) -> Iterator[Build]:
         generate_slot_index(products)
         generate_whole_mode_index(products)
         rng = np.random.default_rng(0)
-        ids = pa.array(identifiers(GALAXIES))
-        with products.aion_predictions.writer() as writer:
-            writer.write(
-                ids,
-                {
-                    mode: np.broadcast_to(
-                        np.arange(GALAXIES, dtype=np.float32).reshape(
-                            -1, *[1] * len(shape)
-                        ),
-                        (GALAXIES, *shape),
-                    )
-                    for mode, shape in SHAPES.items()
-                },
-            )
         products.text_index.save_master_menu(
             {
                 f"{TEXT_MENUS}_centroids": rng.standard_normal((1, WEMM_DIM)).astype(
@@ -102,26 +73,9 @@ def store(random_weights: None) -> Iterator[Build]:
         yield products
 
 
-def test_each_prediction_is_the_named_galaxy_s_in_the_documented_shape() -> None:
-    """Predictions return the named galaxy's row, in the documented shape, grid and columns."""
-    image = alphauniverse.predict_image("galaxy-3", "hsc")
-    spectrum = alphauniverse.predict_spectrum("galaxy-3", "sdss")
-    table = alphauniverse.predict_tabular("galaxy-3", "ls")
-
-    assert image.shape == SHAPES["hsc_image"]
-    assert (image == 3).all()
-    assert spectrum["wavelength"].unit == u.AA
-    np.testing.assert_array_equal(spectrum["wavelength"].value, AION_SPECTRUM_GRID)
-    assert (spectrum["flux"] == 3).all()
-    assert table.colnames == list(alphauniverse.LS_TABLE_COLUMNS)
-    assert len(table) == 1
-    assert all(table[name][0] == 3 for name in table.colnames)
-
-
 @pytest.mark.parametrize(
     "call",
     [
-        lambda: alphauniverse.predict_image("unknown", "ls"),
         lambda: alphauniverse.search_by_slot("unknown", ls_table=np.ones(12)),
         lambda: alphauniverse.search_by_slot(QUERY),
         lambda: alphauniverse.search_by_slot(QUERY, ls_image=np.zeros((24, 24))),
