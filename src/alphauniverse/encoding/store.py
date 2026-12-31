@@ -1,3 +1,4 @@
+from abc import abstractmethod
 from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from functools import cache, cached_property
@@ -21,7 +22,9 @@ BATCH = 128
 
 
 class CellWriter(Protocol):
-    def write(self, rows: list[dict]) -> None: ...
+    @abstractmethod
+    def write(self, rows: list[dict]) -> None:
+        """Append rows of ``object_id`` and cells."""
 
 
 class Cells(Protocol):
@@ -31,32 +34,32 @@ class Cells(Protocol):
     768-dimensional ``float16`` embeddings, in dataset order.
     """
 
+    @abstractmethod
     def count(self) -> int:
         """The number of galaxies."""
-        ...
 
+    @abstractmethod
     def object_ids(self) -> pa.Array:
         """Each galaxy's Legacy Survey ``object_id``, in order."""
-        ...
 
+    @abstractmethod
     def cells(self, survey: str) -> pa.ChunkedArray:
         """Each galaxy's cell for a column of ``STORE_COLUMNS``."""
-        ...
 
+    @abstractmethod
     def take(self, survey: str, galaxies: ArrayLike) -> pa.Array:
         """The galaxies' cells for a column, in the order given, read without the others."""
-        ...
 
+    @abstractmethod
     def batches(self, columns: Sequence[str]) -> Iterator[pa.RecordBatch]:
         """Every galaxy's ``columns``, in batches of ``BATCH``, read as iterated."""
-        ...
 
+    @abstractmethod
     def writer(self) -> AbstractContextManager[CellWriter]:
         """Write the store, a list of rows of ``object_id`` and cells at a time.
 
         The store appears only once the context exits without an error.
         """
-        ...
 
 
 class RowWriter:

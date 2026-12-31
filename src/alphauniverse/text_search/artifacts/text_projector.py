@@ -1,4 +1,5 @@
 import json
+from abc import abstractmethod
 from collections.abc import Callable
 from typing import TYPE_CHECKING, NamedTuple, Protocol
 
@@ -43,11 +44,13 @@ GALAXIES = 1024
 class TextProjectorWeights(Protocol):
     """The text projector's weights."""
 
+    @abstractmethod
     def weights(self) -> dict[str, np.ndarray]:
         """The ``TextProjector``'s ``state_dict``."""
-        ...
 
-    def save(self, weights: dict[str, np.ndarray]) -> None: ...
+    @abstractmethod
+    def save(self, weights: dict[str, np.ndarray]) -> None:
+        """Write a ``TextProjector``'s ``state_dict``."""
 
 
 class TextProjectorFiles:

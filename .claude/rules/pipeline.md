@@ -11,7 +11,6 @@ paths:
   - "src/alphauniverse/text_search/artifacts/text_views.py"
   - "src/alphauniverse/text_search/artifacts/text_projector.py"
   - "src/alphauniverse/text_search/artifacts/text_index.py"
-  - "modal_app.py"
   - "pyproject.toml"
 ---
 

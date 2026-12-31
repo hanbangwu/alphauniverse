@@ -13,24 +13,14 @@ The library's build, on the machine it runs on, runs every step into a local out
    uv run hf auth login
    uv run --extra build python -m alphauniverse.build artifacts hanbangwu/alphauniverse-cosmos --upload-to hanbangwu/alphauniverse
 
-On Modal, ``generate_artifacts`` runs the same build on an L4, for up to 24 hours, with the token from the ``huggingface-secret`` secret, which each Modal environment needs; it takes the same options, and an output directory under ``/cache`` is kept on the volume. Start it from the checked-out code, detached so that it keeps running after the command returns:
-
-.. code-block:: sh
-
-   uv run --extra build modal run --detach --env dev -m modal_app::generate_artifacts --output-dir /cache/build --source hanbangwu/alphauniverse-cosmos --fresh --upload-to hanbangwu/alphauniverse
-
-Leave out ``--env dev`` to run in the production Modal environment, which has its own app, volume and secrets.
-
 Run the tests and linters
 -------------------------
 
 .. code-block:: sh
 
    uv run --extra build pytest
-   uv run --extra build ruff check src benchmarks tests modal_app.py
-   uv run --extra build ruff format src benchmarks tests modal_app.py
+   uv run --extra build ruff check src benchmarks tests
 
-Tests need no Modal or GPU; they download the AION configs from Hugging Face.
 
 Build this documentation
 ------------------------

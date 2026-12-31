@@ -1,5 +1,4 @@
 import numpy as np
-import pyarrow as pa
 import pytest
 import torch
 
@@ -13,7 +12,7 @@ from alphauniverse.config import (
     tensor,
 )
 from alphauniverse.text_search.artifacts import text_index, text_projector
-from tests.products import GALAXIES, write_tokens
+from tests.products import GALAXIES, every_row, write_means, write_tokens
 
 
 def test_calibrated_scores_lead_the_average_galaxy_with_unit_spread() -> None:
@@ -48,18 +47,7 @@ def indexed(
     products.text_projector.save(
         {name: value.numpy() for name, value in network.state_dict().items()}
     )
-    products.whole_mode_index.save_master_menu(
-        {f"{modality}_centroids": np.zeros((2, 1)) for modality in MODALITY_MODES}
-    )
-    for position, modality in enumerate(MODALITY_MODES):
-        order = rng.permutation(GALAXIES)
-        products.whole_mode_index.save_menus(
-            modality,
-            [
-                {"galaxy": part, "vector": means[part, position].astype(np.float16)}
-                for part in np.array_split(order, 2)
-            ],
-        )
+    write_means(products.whole_mode_index, means)
     write_tokens(products.tokens)
     queries = rng.standard_normal((6, WEMM_DIM)).astype(np.float32)
     monkeypatch.setattr(
@@ -74,30 +62,14 @@ def indexed(
     return products, queries
 
 
-def test_every_galaxy_s_every_modality_is_in_the_index_once(
+def test_a_galaxy_s_every_modality_is_stored_once_whichever_batch_computed_it(
     indexed: tuple[Build, np.ndarray],
 ) -> None:
-    """The text index holds each galaxy's vector in each AION modality exactly once."""
-    indexed, _ = indexed
-    menus = pa.Table.from_batches(indexed.text_index.batches[TEXT_MENUS])
-    pairs = sorted(
-        zip(menus["galaxy"].to_pylist(), menus["modality"].to_pylist(), strict=True)
-    )
-
-    assert pairs == [
-        (galaxy, modality)
-        for galaxy in range(GALAXIES)
-        for modality in range(len(MODALITY_MODES))
-    ]
-
-
-def test_a_galaxy_s_stored_vectors_do_not_depend_on_its_batch(
-    indexed: tuple[Build, np.ndarray],
-) -> None:
-    """A galaxy's stored vectors are its calibrated text vectors, whichever batch computed them."""
+    """The index holds each galaxy's calibrated text vector in each AION modality once, whichever batch computed it."""
     indexed, queries = indexed
-    menus = pa.Table.from_batches(indexed.text_index.batches[TEXT_MENUS])
-    stored = np.empty((GALAXIES, len(MODALITY_MODES), WEMM_DIM), np.float16)
+    menus = every_row(indexed.text_index, TEXT_MENUS)
+    assert len(menus) == GALAXIES * len(MODALITY_MODES)
+    stored = np.full((GALAXIES, len(MODALITY_MODES), WEMM_DIM), np.nan, np.float16)
     stored[menus["galaxy"].to_numpy(), menus["modality"].to_numpy()] = tensor(
         menus["vector"]
     )
@@ -110,9 +82,9 @@ def test_a_galaxy_s_stored_vectors_do_not_depend_on_its_batch(
         np.stack(
             [
                 tensor(
-                    pa.Table.from_batches(
-                        indexed.whole_mode_index.batches[modality]
-                    ).sort_by("galaxy")["vector"]
+                    every_row(indexed.whole_mode_index, modality).sort_by("galaxy")[
+                        "vector"
+                    ]
                 )
                 for modality in MODALITY_MODES
             ],

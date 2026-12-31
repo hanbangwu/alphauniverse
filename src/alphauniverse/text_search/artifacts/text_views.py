@@ -1,11 +1,12 @@
 import multiprocessing
+from abc import abstractmethod
 from collections.abc import Iterator
 from concurrent.futures import Executor, ProcessPoolExecutor, ThreadPoolExecutor
+from contextlib import AbstractContextManager, contextmanager
 from functools import cache
 from io import BytesIO
 from typing import TYPE_CHECKING, Protocol
 
-import lance
 import numpy as np
 import PIL.Image
 import pyarrow as pa
@@ -32,10 +33,11 @@ from alphauniverse.config import (
     VIEW_TYPES,
     VIEWS_PER_PART,
     WEMM_DIM,
+    FragmentWriter,
     SpectrumSurvey,
-    artifact,
     save_table,
     stored_table,
+    table_writer,
 )
 from alphauniverse.encoding.store import object_ids, observed
 from alphauniverse.predictions.artifacts import aion_predictions
@@ -275,20 +277,46 @@ def held_out_views(build: "Build", pool: Executor) -> pa.Table:
     )
 
 
+class ViewWriter(Protocol):
+    @abstractmethod
+    def write(self, views: pa.Table) -> None:
+        """Add a part to the training views."""
+
+
 class TextViews(Protocol):
-    """The training views, appended part by part, and the held-out views.
+    """The training views, written part by part, and the held-out views.
 
     Each is a table of ``config.TEXT_VIEWS``: each view's galaxy, its type's
     position in ``VIEW_TYPES`` and its WeMM-Embedding embedding.
     """
 
-    def views(self) -> Iterator[pa.Table]: ...
+    @abstractmethod
+    def views(self) -> Iterator[pa.Table]:
+        """The training views, read in batches."""
 
-    def held_out(self) -> pa.Table: ...
+    @abstractmethod
+    def held_out(self) -> pa.Table:
+        """Every held-out view."""
 
-    def append(self, views: pa.Table) -> None: ...
+    @abstractmethod
+    def writer(self) -> AbstractContextManager[ViewWriter]:
+        """Write the training views, a part at a time.
 
-    def save_held_out(self, views: pa.Table) -> None: ...
+        They appear only once the context exits without an error.
+        """
+
+    @abstractmethod
+    def save_held_out(self, views: pa.Table) -> None:
+        """Write the held-out views."""
+
+
+class PartWriter:
+    def __init__(self, writer: FragmentWriter) -> None:
+        self.writer = writer
+
+    def write(self, views: pa.Table) -> None:
+        for batch in views.to_batches():
+            self.writer.write_batch(batch)
 
 
 class TextViewFiles:
@@ -304,8 +332,10 @@ class TextViewFiles:
     def held_out(self) -> pa.Table:
         return stored_table(self.root, "text_views_held_out").to_table()
 
-    def append(self, views: pa.Table) -> None:
-        lance.write_dataset(views, artifact(self.root, "text_views"), mode="append")
+    @contextmanager
+    def writer(self) -> Iterator[ViewWriter]:
+        with table_writer(self.root, "text_views", TEXT_VIEWS) as writer:
+            yield PartWriter(writer)
 
     def save_held_out(self, views: pa.Table) -> None:
         save_table(self.root, "text_views_held_out", views)
@@ -317,5 +347,8 @@ def generate_text_views(build: "Build") -> None:
     context = multiprocessing.get_context("spawn")
     with ProcessPoolExecutor(PLOTTERS, mp_context=context) as pool:
         build.text_views.save_held_out(held_out_views(build, pool))
-        for index in tqdm(range(TEXT_VIEW_COUNT // VIEWS_PER_PART), desc="text views"):
-            build.text_views.append(part(build, index, galaxies, found, pool))
+        with build.text_views.writer() as writer:
+            for index in tqdm(
+                range(TEXT_VIEW_COUNT // VIEWS_PER_PART), desc="text views"
+            ):
+                writer.write(part(build, index, galaxies, found, pool))

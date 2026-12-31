@@ -1,3 +1,4 @@
+from abc import abstractmethod
 from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from functools import cache, cached_property
@@ -41,44 +42,73 @@ class PredictionRows(Protocol):
     """
 
     @property
-    def num_rows(self) -> int: ...
+    @abstractmethod
+    def num_rows(self) -> int:
+        """The number of galaxies."""
 
-    def slice(self, start: int, length: int) -> "PredictionRows": ...
+    @abstractmethod
+    def slice(self, start: int, length: int) -> "PredictionRows":
+        """The ``length`` galaxies from ``start`` onward."""
 
-    def object_ids(self) -> pa.Array: ...
+    @abstractmethod
+    def object_ids(self) -> pa.Array:
+        """Each galaxy's Legacy Survey ``object_id``."""
 
-    def image_codes(self, survey: str) -> np.ndarray: ...
+    @abstractmethod
+    def image_codes(self, survey: str) -> np.ndarray:
+        """Each cell's ``KEPT`` most probable codes, most probable first."""
 
-    def image_probabilities(self, survey: str) -> np.ndarray: ...
+    @abstractmethod
+    def image_probabilities(self, survey: str) -> np.ndarray:
+        """The probabilities of ``image_codes``."""
 
-    def image_rest(self, survey: str) -> np.ndarray: ...
+    @abstractmethod
+    def image_rest(self, survey: str) -> np.ndarray:
+        """Each cell's probability outside ``image_codes``."""
 
-    def image_query_codes(self, survey: str) -> np.ndarray: ...
+    @abstractmethod
+    def image_query_codes(self, survey: str) -> np.ndarray:
+        """Each cell's next ``TOP_CODES - KEPT`` codes, most probable first."""
 
-    def image_query_probabilities(self, survey: str) -> np.ndarray: ...
+    @abstractmethod
+    def image_query_probabilities(self, survey: str) -> np.ndarray:
+        """The probabilities of ``image_query_codes``."""
 
-    def image_tails(self, survey: str) -> np.ndarray: ...
+    @abstractmethod
+    def image_tails(self, survey: str) -> np.ndarray:
+        """Each cell's probability outside all ``TOP_CODES`` codes."""
 
-    def spectrum_coefficients(self, survey: str) -> np.ndarray: ...
+    @abstractmethod
+    def spectrum_coefficients(self, survey: str) -> np.ndarray:
+        """Each token's quantized coefficients over the survey's basis."""
 
-    def spectrum_offsets(self, survey: str) -> np.ndarray: ...
+    @abstractmethod
+    def spectrum_offsets(self, survey: str) -> np.ndarray:
+        """What to add to each token's scaled coefficients."""
 
-    def spectrum_steps(self, survey: str) -> np.ndarray: ...
+    @abstractmethod
+    def spectrum_steps(self, survey: str) -> np.ndarray:
+        """What to multiply each token's coefficients by."""
 
+    @abstractmethod
     def table_values(self, mode: str) -> np.ndarray:
         """A catalog mode's value distributions, one per column of the mode."""
-        ...
 
 
 class RecordWriter(Protocol):
-    def write(self, records: list[dict[str, np.ndarray]]) -> None: ...
+    @abstractmethod
+    def write(self, records: list[dict[str, np.ndarray]]) -> None:
+        """Append galaxies' records, as :meth:`Predictions.writer` describes them."""
 
 
 class Predictions(Protocol):
     """AION's stored predictions for every galaxy, in ``tokens`` order."""
 
-    def count(self) -> int: ...
+    @abstractmethod
+    def count(self) -> int:
+        """The number of galaxies."""
 
+    @abstractmethod
     def batches(self, columns: Sequence[str]) -> Iterator[PredictionRows]:
         """Every galaxy's ``columns`` of ``config.PREDICTIONS``, in batches of
         ``config.PREDICTION_BATCH``, read as iterated.
@@ -86,26 +116,25 @@ class Predictions(Protocol):
         ``config.QUERY_COLUMNS`` names the columns that hold a mode's predictions
         in full, and ``config.MATCH_COLUMNS`` those a match is compared by.
         """
-        ...
 
+    @abstractmethod
     def take(self, galaxies: ArrayLike, columns: Sequence[str]) -> PredictionRows:
         """The galaxies' ``columns``, named as for ``batches``, in the order given."""
-        ...
 
+    @abstractmethod
     def basis(self, survey: str) -> tuple[np.ndarray, np.ndarray]:
         """A spectrum survey's mean distribution and its basis directions."""
-        ...
 
+    @abstractmethod
     def writer(self) -> AbstractContextManager[RecordWriter]:
         """Write the predictions, a list of per-galaxy records at a time.
 
         A record maps each field of ``config.PREDICTIONS`` to its values.
         """
-        ...
 
+    @abstractmethod
     def save_basis(self, fitted: dict[str, tuple[np.ndarray, np.ndarray]]) -> None:
         """Write each spectrum survey's mean distribution and basis directions."""
-        ...
 
 
 class ArrowRows:
@@ -236,19 +265,21 @@ class PredictionFiles:
 
 
 class AionPredictionWriter(Protocol):
-    def write(self, object_ids: pa.Array, found: dict[str, np.ndarray]) -> None: ...
+    @abstractmethod
+    def write(self, object_ids: pa.Array, found: dict[str, np.ndarray]) -> None:
+        """Append some galaxies' predictions in every mode, keyed by mode."""
 
 
 class AionPredictions(Protocol):
     """Each mode's AION prediction for every galaxy, in ``tokens`` order."""
 
+    @abstractmethod
     def prediction(self, mode: str, galaxies: ArrayLike) -> np.ndarray:
         """The galaxies' predictions in a mode, in the order given."""
-        ...
 
+    @abstractmethod
     def writer(self) -> AbstractContextManager[AionPredictionWriter]:
         """Write the predictions, some galaxies' predictions in every mode at a time."""
-        ...
 
 
 class ModeWriters:

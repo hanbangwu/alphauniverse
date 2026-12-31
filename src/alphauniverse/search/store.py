@@ -1,3 +1,4 @@
+from abc import abstractmethod
 from collections.abc import Iterable, Sequence
 from functools import cache
 from typing import Protocol
@@ -60,19 +61,23 @@ class VectorIndex(Protocol):
     cluster order, each with its cluster under ``cluster``.
     """
 
-    def master_menu(self) -> dict[str, np.ndarray]: ...
+    @abstractmethod
+    def master_menu(self) -> dict[str, np.ndarray]:
+        """The centroids and the index's other arrays, by name."""
 
+    @abstractmethod
     def menus(self, modality: str, clusters: Sequence[int]) -> pa.Table:
         """The rows of a modality's clusters, read without the other clusters."""
-        ...
 
-    def save_master_menu(self, arrays: dict[str, np.ndarray]) -> None: ...
+    @abstractmethod
+    def save_master_menu(self, arrays: dict[str, np.ndarray]) -> None:
+        """Write the centroids and the index's other arrays, by name."""
 
+    @abstractmethod
     def save_menus(
         self, modality: str, clusters: Iterable[dict[str, np.ndarray]]
     ) -> None:
         """Write a modality's menus: each cluster's columns, in cluster order."""
-        ...
 
 
 class IndexFiles:

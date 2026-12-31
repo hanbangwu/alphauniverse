@@ -1,3 +1,4 @@
+import math
 from io import BytesIO
 
 import numpy as np
@@ -48,6 +49,22 @@ def test_color_maps_bands_by_letter_g_to_blue_and_z_to_red() -> None:
 
     assert left[2] > left[0]
     assert right[0] > right[2]
+
+
+def test_a_pixel_s_color_is_the_legacy_survey_viewer_s_stretch_of_its_flux() -> None:
+    """Each band is scaled, then all are brightened by one arcsinh stretch of their mean, so a pixel keeps its color; negative flux adds nothing."""
+    size = MODALITY_INFO["tok_image"]["input_size"]
+    pixel = {"g": 0.004, "r": 0.02, "i": 0.03, "z": -1.0, "y": 50.0}
+    flux = np.stack([np.full((size, size), value) for value in pixel.values()])
+
+    with Image.open(BytesIO(color(flux, list(pixel)))) as png:
+        found = png.getpixel((0, 0))
+
+    g, r, i = 0.004 * 6.0 + 0.03, 0.02 * 3.4 + 0.03, 0.03 * 3.0 + 0.03
+    mean = (g + r + i) / 4
+    stretch = math.asinh(20 * mean) / math.sqrt(20) / mean
+    expected = (0.25 * i, 0.5 * r + 0.5 * i, 0.75 * g + 0.25 * r)
+    np.testing.assert_allclose(found, np.array(expected) * stretch * 255, atol=1)
 
 
 def test_samples_drop_padding_and_blank_masked_flux() -> None:

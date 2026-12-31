@@ -12,6 +12,7 @@ from alphauniverse.search.artifacts.slot_index import generate_slot_index
 from alphauniverse.search.artifacts.whole_mode_index import generate_whole_mode_index
 from tests.products import (
     GALAXIES,
+    every_row,
     fakes,
     using,
     write_predictions,
@@ -19,11 +20,11 @@ from tests.products import (
 )
 
 GALAXY = 0
-MODES = frozenset({"ls_image", "desi_spectrum", "hsc_table"})
+MODES = frozenset({"ls_image", "desi_spectrum", "hsc_table", "redshift"})
 
 
 @pytest.fixture(scope="module")
-def index(random_weights: None) -> Iterator[Build]:
+def index(shallow: None) -> Iterator[Build]:
     with using(fakes()) as products:
         write_tokens(products.tokens)
         write_predictions(products.predictions, GALAXIES)
@@ -36,7 +37,7 @@ def exhaustive(index: Build, modes: frozenset[str]) -> np.ndarray:
     best = np.full(GALAXIES, -np.inf)
     for mode in modes:
         for modality in AION_MODALITIES[mode]:
-            found = pa.Table.from_batches(index.whole_mode_index.batches[modality])
+            found = every_row(index.whole_mode_index, modality)
             galaxies = found["galaxy"].to_numpy()
             vectors = tensor(found.column("vector")).astype(np.float64)
             vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
@@ -78,3 +79,26 @@ def test_observed_only_drops_galaxies_lacking_a_chosen_survey(index: Build) -> N
 
     assert len(found.galaxies) > 1
     assert observed(index.tokens, "desi")[found.galaxies[1:]].all()
+
+
+def test_a_galaxy_not_in_the_clusters_read_is_not_a_match(
+    index: Build, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only galaxies in the clusters read are matches, each with its own maps, and the query stays first even if it is not in them."""
+    every = every_row(index.whole_mode_index, "tok_z")
+    read = every.filter(pa.array(np.isin(every["galaxy"].to_numpy(), (2, 4))))
+    monkeypatch.setattr(index.whole_mode_index, "menus", lambda *_: read)
+
+    found = whole_mode_search.search(
+        pql.ModeQuery(galaxy=GALAXY, modes=frozenset({"redshift"}))
+    )
+
+    assert found.galaxies[0] == GALAXY
+    assert sorted(found.galaxies[1:]) == [2, 4]
+    forms = pql.galaxy_forms(GALAXY)
+    for place, galaxy in enumerate(found.galaxies.tolist()):
+        expected = pql.maps(
+            forms, pql.slot_peaks(forms), pql.match_rows(np.array([galaxy]))
+        )
+        for mode, values in expected.items():
+            np.testing.assert_allclose(found.maps[mode][place], values[0], rtol=1e-4)

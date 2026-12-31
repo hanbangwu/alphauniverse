@@ -42,7 +42,6 @@ build = [
     "faiss-gpu>=1.14.3",
     "flash-linear-attention>=0.2.2",
     "matplotlib>=3.10.0",
-    "modal>=1.2.0",
     "pytest>=7.4.3",
     "ruff>=0.15.0",
     "scikit-learn>=1.6.0",
